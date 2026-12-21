@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project Quality"
+  short_description: "跨项目接入编码规范，检查代码变更并对比已有质量基线"
+  default_prompt: "用 $project-quality 检查当前项目，区分规则违规、工具故障和未覆盖范围。"

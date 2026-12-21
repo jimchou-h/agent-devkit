@@ -1,0 +1,24 @@
+{
+  "skills": {
+    "unified-dev-workflow": "agents",
+    "project-quality": "codex",
+    "project-memory": "agents",
+    "browser-acceptance": "agents",
+    "skill-eval": "codex"
+  },
+  "optional": [
+    "openspec-explore",
+    "openspec-propose",
+    "openspec-apply-change",
+    "openspec-verify-change",
+    "openspec-sync-specs",
+    "openspec-archive-change",
+    "to-tickets",
+    "setup-matt-pocock-skills"
+  ],
+  "tools": {
+    "code-lint-fs": "3.0.0",
+    "skill-eval": "SKILL_EVAL_HOME",
+    "openspec": "PATH"
+  }
+}
