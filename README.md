@@ -1,5 +1,7 @@
 # Agent DevKit
 
+[快速开始](#快速开始) · [技能清单](skills.json) · [Skill Eval](https://github.com/jimchou-h/skill-eval) · [MIT](LICENSE)
+
 一套给编程 Agent 用的开发工具，覆盖需求拆解、代码检查、浏览器验收、跨会话交接和 Skill 评测。可以用 `$unified-dev-workflow` 走完整流程，也可以单独调用某个 Skill。
 
 ## 同样是修 Bug，什么时候需要独立验收？
