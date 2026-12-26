@@ -1,7 +1,10 @@
+import {watch,decode,observe,handoff} from './progress.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
-import { preflight, envFor, redact, checkCommand } from './guard.mjs'
-import { isolate, sync } from './isolate.mjs'
+import { envFor, redact, checkCommand } from './guard.mjs'
+import { isolate, sync, scoped } from './isolate.mjs'
+import { ensure,probe } from './preflight.mjs'
+import { readiness } from './readiness.mjs'
 import { local } from './local.mjs'
 import { report, delta } from './cost.mjs'
 import { profile, assess, continuation } from './budget.mjs'
@@ -12,6 +15,7 @@ import { pathToFileURL } from 'node:url'
 
 const DS = 'deepseek-v4.1-flash', HY = 'hy4.1-flash'
 const matches=(a,m)=>a===m||(m===HY&&a===HY+'-free')
+const extensionFile=(base,session)=>path.join(base,createHash('sha256').update('extension:'+session).digest('hex')+'.used')
 const root = path.join(os.homedir(), '.uw-dispatch')
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
 const str = x => typeof x === 'string' && x.trim().length > 0
@@ -42,12 +46,7 @@ export function status(run, base=root) {
 }
 
 // Only external work enters this executable. Native roles stay with the host.
-function overlaps(a,b) {
-  return [[a,b],[b,a]].some(([parent,child])=>{
-    const rel=path.relative(parent,child)
-    return !rel || (!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep))
-  })
-}
+import {schedule,graph,overlaps} from './schedule.mjs'
 export function plan(input, base=root) {
   fields(input,'mode level serial timeoutMs tasks')
   const {mode,level,serial=false,timeoutMs=3600000,tasks}=input
@@ -56,7 +55,7 @@ export function plan(input, base=root) {
   check(Array.isArray(tasks) && tasks.length && (level!=='L1'||tasks.length===1),'invalid batch')
   const ids=new Set(), dirs=[],sessions=new Set()
   const jobs=tasks.map(t=>{
-    fields(t,'id cwd role prompt complex model commands resume ticket budget handoff extend sameReviewer')
+    fields(t,'id cwd role prompt complex model commands resume ticket budget handoff extend extensionApproval sameReviewer needs dependsOn resources')
     const {id,role,complex=false,commands=[]}=t
     check(str(id)&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,55}$/.test(id)&&!['run','con','prn','aux','nul'].includes(id.toLowerCase())&&!ids.has(id.toLowerCase()),'bad or duplicate task id')
     ids.add(id.toLowerCase())
@@ -74,12 +73,12 @@ export function plan(input, base=root) {
     check(path.isAbsolute(t.cwd),'absolute cwd required')
     const cwd=fs.realpathSync(t.cwd)
     check(fs.statSync(cwd).isDirectory(),'invalid cwd')
-    check(serial||dirs.every(d=>!overlaps(d,cwd)),'overlapping workspaces require serial')
-    preflight(cwd)
+    check(serial||tasks.some(t=>t.dependsOn!==undefined)||dirs.every(d=>!overlaps(d,cwd)),'overlapping workspaces require serial')
     dirs.push(cwd)
     check(Array.isArray(commands)&&commands.every(str),'only concrete approved commands')
     check(!review||!commands.length,'review sessions are read-only')
     commands.forEach(checkCommand)
+    ensure(cwd,t.needs,commands)
     const ticket=t.ticket??id
     check(validId(ticket),'bad ticket')
     const fresh='fresh independent review required: omit resume, extend, handoff and sameReviewer'
@@ -89,7 +88,7 @@ export function plan(input, base=root) {
     }else check(t.sameReviewer===undefined,'sameReviewer is for independent reviewers only')
     let limits
     let link={}
-    check((t.handoff===undefined&&t.extend===undefined)||t.resume!==undefined,'resume run required')
+    check((t.handoff===undefined&&t.extend===undefined&&t.extensionApproval===undefined)||t.resume!==undefined,'resume run required')
     if(t.resume!==undefined){
       const recovery='verify processes, locks, candidate and evidence before fresh dispatch without resume, extend or handoff'
       const file=path.join(dirOf(base,t.resume),id+'.json')
@@ -100,14 +99,23 @@ export function plan(input, base=root) {
       const session=old.session
       check((old.ticket??id)===ticket&&old.id===id&&old.cwd===cwd&&old.role===role&&old.level===level&&old.model===model&&matches(old.actual,model)&&
         ['received','attention'].includes(old.state)&&validId(session)&&!sessions.has(session),'incompatible or duplicate resume')
+      if(typeof t.handoff==='string'){
+        check(redact(t.handoff)===t.handoff,'sensitive handoff')
+        if(t.handoff.trimStart().startsWith('{')){
+          const transfer=JSON.parse(t.handoff)
+          handoff(transfer)
+          check(transfer.candidate===old.summary?.candidate,'stale handoff')
+        }
+      }
       check(t.handoff===undefined||t.extend===undefined,'choose either handoff or extend')
       sessions.add(session)
       limits=profile(role,strong,{...old.budget,...t.budget})
+      if(fs.existsSync(extensionFile(base,session)))old.extended=true
       link=continuation(old,t,limits)
     }else limits=profile(role,strong,t.budget)
-    return {id,ticket,role,cwd,model,...link,limits,commands,write:['implement','docs'].includes(role),prompt:(link.context||'')+t.prompt}
+    return {id,ticket,role,cwd,model,dependsOn:t.dependsOn??[],resources:t.resources??[],needs:t.needs,...link,limits,commands,write:['implement','docs'].includes(role),prompt:(link.context||'')+t.prompt}
   })
-  return {mode,level,timeoutMs,parallel:serial?1:2,jobs}
+  return {mode,level,timeoutMs,parallel:serial?1:2,waves:graph(jobs,serial),jobs}
 }
 
 export function cliArgs(job) {
@@ -118,7 +126,7 @@ export function cliArgs(job) {
     (job.write?'同一范围内完成自测、诊断、修复、复验及获准的文档和证据更新。同因两轮未解停止并上报。':'只核对分配的范围，不修改实现。')+
     '缺权限或缺证列未验。仅返回脱敏 JSON 对象，最多 1800 字符。status 用 done、blocked 或 partial。字段 candidate、status、ac（逐项结论对象，已通过写“通过”）、changes（路径数组）、checks（数组，每项 cmd、exit、pass、fail、skip）、repairs（次数）、risks（数组）、evidence（证据位置或可复核实测）、decision（无待决策填 null）。不得附原始日志。任务如下。\n'
   return [...(job.session?['--resume',job.session]:[]),'-p',instructions+job.prompt,'--model',job.model,
-    '--strict-mcp-config','--output-format','json','--permission-mode','dontAsk',
+    '--strict-mcp-config','--output-format','stream-json','--permission-mode','dontAsk',
     '--tools',tools.join(','),'--allowedTools',...allow]
 }
 
@@ -131,7 +139,7 @@ function findCLI(){
 export function collect(raw,job,code) {
   const list=Array.isArray(raw)?raw:[raw], last=list.at(-1)
   const current=list.slice(Math.max(0,list.findLastIndex(x=>x?.role==='user')))
-  const models=new Set([last?.model,...current.map(x=>x?.providerData?.model)].filter(Boolean))
+  const models=new Set([last?.model,...current.flatMap(x=>[x?.providerData?.model,x?.message?.model])].filter(Boolean))
   const actual=last?.model??[...models].at(-1)??null
   const out={actual:typeof actual==='string'&&/^[A-Za-z0-9._-]{1,96}$/.test(actual)?actual:null,usage:last?.usage?Object.fromEntries(['input_tokens','output_tokens','cache_read_input_tokens','cache_creation_input_tokens']
     .map(k=>[k,Number.isSafeInteger(last.usage[k])?last.usage[k]:null])):null}
@@ -150,7 +158,9 @@ export function collect(raw,job,code) {
     if(!actual) out.reason='model unverified'
     else if(v.status!=='done') out.reason=v.status
     else if(v.decision) out.reason='needs_decision'
-    else if(!v.checks.length||v.checks.some(c=>!str(c?.cmd)||c.exit!==0||c.fail>0||c.skip>0)||
+    else if(!v.checks.length||v.checks.some(c=>!str(c?.cmd)||c.exit!==0||[c.fail,c.skip].some(n=>n!==undefined&&n!==0)||
+      (/(?:^|\s)(?:--test|test|vitest|jest|pytest)(?:$|[:\s])/i.test(c.cmd)&&
+      (!Number.isSafeInteger(c.pass)||c.pass<1||c.fail!==0||c.skip!==0)))||
       Object.values(v.ac).some(x=>x!=='通过'&&x!=='pass')) out.reason='incomplete checks'
     else if(v.risks.length) out.reason='notes require classification'
     return out
@@ -165,7 +175,7 @@ export function outcome(s){
   if(s.reason?.includes('permission')||s.reason?.startsWith('busy')||s.reason?.startsWith('not started'))return 'blocked'
   return s.reason?'invalid_receipt':'completed'
 }
-function execute(cli,job,dir,timeoutMs,started){
+function execute(cli,job,dir,timeoutMs,started,update){
   const tmp=fs.mkdtempSync(path.join(dir,job.id+'-tmp-'))
   const logs=['out','err'].map(ext=>fs.openSync(path.join(dir,job.id+'.'+ext),'wx',0o600))
   return new Promise((resolve,reject)=>{
@@ -183,14 +193,15 @@ function execute(cli,job,dir,timeoutMs,started){
         if(result.status!==0)child.kill()
       }else{try{process.kill(-child.pid,'SIGKILL')}catch{child.kill()}}
     },timeoutMs)
-    child.once('error',reject)
-    child.once('close',code=>{clearTimeout(timer);resolve({code,timedOut})})
+    const stop=watch(path.join(dir,job.id+'.out'),job,update)
+    child.once('error',e=>{clearTimeout(timer);stop();reject(e)})
+    child.once('close',code=>{clearTimeout(timer);stop();resolve({code,timedOut})})
     if(child.pid){try{started(child.pid)}catch{child.kill();reject(Error('state write failed'))}}
   })
 }
 
 export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
-  const {jobs,mode,level,parallel,timeoutMs}=plan(spec,base)
+  const {jobs,mode,level,waves,timeoutMs}=plan(spec,base)
   const run=randomUUID(),dir=dirOf(base,run)
   fs.mkdirSync(dir,{recursive:true,mode:0o700})
   const states=jobs.map(({id,ticket,role,cwd,model})=>({id,ticket,role,cwd,model,level,state:'queued'}))
@@ -198,32 +209,37 @@ export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
   states.forEach(persist)
   save(path.join(dir,'run.json'),{run,mode,level,pid:process.pid,ids:jobs.map(j=>j.id),started:new Date()})
   announce(run)
-  let next=0
-  async function worker(){
-    while(next<jobs.length){
-      const i=next++,j=jobs[i],s=states[i],start=Date.now(),locks=[]
-      if(parallel===1 && states.slice(0,i).some(x=>x.state==='attention'&&overlaps(x.cwd,j.cwd))){
+  const index=new Map(jobs.map((j,i)=>[j.id,i]))
+  async function worker(id){
+      const i=index.get(id),j=jobs[i],s=states[i],start=Date.now(),locks=[]
+      const blocked=j.dependsOn.some(d=>states[index.get(d)].state!=='received')
+      if(blocked||states.some(x=>x.state==='attention'&&overlaps(x.cwd,j.cwd))){
         s.state='attention'
-        s.reason='not started: workspace needs review'
+        s.reason=blocked?'not started: dependency needs review':'not started: workspace needs review'
         s.outcome='blocked'
         persist(s)
-        continue
+        return
       }
       try{
-        for(const key of ['cwd:'+j.cwd,...(j.session?['session:'+j.session]:[])]){
+        for(const key of ['cwd:'+j.cwd,...j.resources.map(r=>'resource:'+r),...(j.session?['session:'+j.session]:[])]){
           const file=path.join(base,createHash('sha256').update(key).digest('hex')+'.lock')
           fs.writeFileSync(file,run,{flag:'wx',mode:0o600})
           locks.push(file)
         }
-        preflight(j.cwd)
+        ensure(j.cwd,j.needs,j.commands)
+        if(j.session){
+          const used=extensionFile(base,j.session)
+          check(!fs.existsSync(used),'short extension already used')
+          if(j.extension)fs.writeFileSync(used,run,{flag:'wx',mode:0o600})
+        }
         s.state='running'
-        const {code,timedOut}=await execute(cli,j,dir,timeoutMs,pid=>{s.pid=pid;persist(s)})
+        const {code,timedOut}=await execute(cli,j,dir,timeoutMs,pid=>{s.pid=pid;persist(s)},progress=>{s.progress=progress;persist(s)})
         s.exit=code
         if(timedOut)s.reason='timeout: check processes, locks and candidate; no automatic retry or resume; use fresh dispatch after verification'
         else{
           const file=path.join(dir,s.id+'.out')
           if(fs.statSync(file).size>32*1024*1024)s.reason='oversized output'
-          else Object.assign(s,collect(read(file),j,code))
+          else Object.assign(s,collect(decode(fs.readFileSync(file,'utf8')),j,code))
         }
       }catch(e){s.reason=e.code==='EEXIST'?'busy: check prior run':'launch or JSON failure'}
       finally{
@@ -241,7 +257,7 @@ export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
         if(s.ticketHistory==='unknown')s.alerts.push('history_unknown')
         if(!s.delta&&!s.alerts.includes('usage_unknown'))s.alerts.push('usage_unknown')
         if(j.rotation)s.rotated=true
-        if(j.extension)s.extended=true
+        if(j.extension){s.extended=true;s.extensionApproval=j.extensionApproval}
         if(!s.delta)s.spent.unknown=true
         s.outcome=outcome(s)
         s.state=s.reason?'attention':'received'
@@ -252,18 +268,23 @@ export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
         persist(s)
         for(const file of locks)fs.unlinkSync(file)
       }
-    }
   }
-  await Promise.all(Array.from({length:Math.min(parallel,jobs.length)},worker))
+  for(const wave of waves)await Promise.all(wave.map(worker))
   return status(run,base)
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   const [action,arg,...extra]=process.argv.slice(2)
   try{
-    check(arg&&!extra.length&&['isolate','sync-plan','sync','run','plan','status','report','local','local-plan'].includes(action),'usage: node dispatch.mjs plan|run|isolate|sync-plan|sync|local-plan|local <file.json> or status <run-id> or report <ticket|cwd|run>')
+    check(arg&&!extra.length&&['schedule','observe','handoff','probe','ready','edit-plan','edit','isolate','sync-plan','sync','run','plan','status','report','local','local-plan'].includes(action),'usage: node dispatch.mjs plan|run|schedule|observe|handoff|probe|ready|edit-plan|edit|isolate|sync-plan|sync|local-plan|local <file.json> or status <run-id> or report <ticket|cwd|run>')
     let result
-    if(action==='isolate')result=isolate(read(arg),root)
+    if(action==='schedule')result=schedule(read(arg))
+    else if(action==='observe')result=observe(read(arg))
+    else if(action==='handoff')result=handoff(read(arg))
+    else if(action==='probe')result=probe(read(arg))
+    else if(action==='ready')result=readiness(read(arg),root)
+    else if(action==='edit'||action==='edit-plan')result=scoped(read(arg),action==='edit-plan')
+    else if(action==='isolate')result=isolate(read(arg),root)
     else if(action==='sync-plan'||action==='sync')result=sync(read(arg),root,action==='sync-plan')
     else if(action==='report') result=report(root,arg)
     else if(action==='local'||action==='local-plan')result=local(read(arg),root,action==='local-plan')

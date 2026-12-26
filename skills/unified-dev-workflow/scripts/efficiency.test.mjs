@@ -13,7 +13,7 @@ const cwd=path.join(base,'workspace')
 fs.mkdirSync(cwd)
 after(()=>fs.rmSync(base,{recursive:true,force:true}))
 const model='hy4.1-flash',job={id:'task',cwd,role:'implement',model,prompt:'delta'}
-const result={status:'done',ac:{A:'通过'},candidate:'abc',changes:[],checks:[{cmd:'test',exit:0,fail:0}],risks:[],repairs:0,evidence:['a','b']}
+const result={status:'done',ac:{A:'通过'},candidate:'abc',changes:[],checks:[{cmd:'test',exit:0,pass:1,fail:0,skip:0}],risks:[],repairs:0,evidence:['a','b']}
 const usage={input_tokens:100,cache_read_input_tokens:60,output_tokens:5}
 const terminal={type:'result',subtype:'success',is_error:false,model:model+'-free',usage,session_id:'s',result}
 test('P0 accepts only exact observed free alias and normalized evidence',()=>{
@@ -60,7 +60,7 @@ test('P2 soft caps rotate using only explicit handoff, preserve scope',()=>{
  assert.deepEqual(assess(usage,20,budget,delta(usage)),['uncached'])
  assert.throws(()=>continuation({...old,usage:null},job,profile('implement',false)),/budget review/)
  assert.throws(()=>continuation(old,job,budget),/budget review/)
- assert.equal(continuation(old,{...job,extend:'one last check'},budget).session,'old')
+ assert.equal(continuation(old,{...job,extend:'one last check',extensionApproval:'ticket-7'},budget).session,'old')
  const id='a'.repeat(36);fs.mkdirSync(path.join(base,id));fs.writeFileSync(path.join(base,id,'task.json'),JSON.stringify(old))
  const t={...job,resume:id,handoff:'candidate abc, test remaining',budget:{uncached:10}}
  const next=plan({mode:'low',level:'L2',tasks:[t]},base).jobs[0]
@@ -83,7 +83,7 @@ test('85: reviewer replacement starts fresh, same-round original reviewer may re
  assert.equal(inspect(same).session,'review')
  const over={...same,budget:{uncached:10}}
  assert.throws(()=>inspect(over),/review budget/)
- assert.equal(inspect({...over,extend:'one authorized same-round check'}).session,'review')
+ assert.equal(inspect({...over,extend:'one authorized same-round check',extensionApproval:'ticket-8'}).session,'review')
 })
 test('93: timeout or missing ID preempts all budget continuations',()=>{
  const id='c'.repeat(36),dir=path.join(base,id)

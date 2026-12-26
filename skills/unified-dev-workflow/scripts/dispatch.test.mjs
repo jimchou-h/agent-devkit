@@ -14,7 +14,7 @@ const spec={mode:'low',level:'L2',tasks:[task]}
 const preset=(opts={},fields={})=>({...spec,...opts,tasks:[{...task,...fields}]})
 const first=s=>plan(s,base).jobs[0]
 const hy='hy4.1-flash',ds='deepseek-v4.1-flash'
-const summary={status:'done',candidate:'tree1',ac:{A:'通过'},evidence:'log',risks:[],changes:[],checks:[{cmd:"npm test",exit:0,fail:0}],repairs:0}
+const summary={status:'done',candidate:'tree1',ac:{A:'通过'},evidence:'log',risks:[],changes:[],checks:[{cmd:"npm test",exit:0,pass:1,fail:0,skip:0}],repairs:0}
 const ok={type:'result',session_id:'s1',subtype:'success',is_error:false,model:hy,result:JSON.stringify(summary),usage:{input_tokens:300,cache_read_input_tokens:100,output_tokens:5}}
 const mock=path.join(tmp,'mock.cjs')
 fs.writeFileSync(mock,`
@@ -61,7 +61,7 @@ test('single or array receipts, missing and conflicting models',()=>{
  const j=first(spec)
  assert.equal(collect(ok,j,0).reason,undefined)
  assert.equal(collect([{providerData:{model:hy}},{...ok,model:null}],j,0).actual,hy)
- for(const row of [{model:ds},{model:null},{type:'message'},{session_id:''},{is_error:true},{permission_denials:[{}]},{result:'DONE'},{result:{...summary,checks:[]}},{result:{...summary,ac:{A:'未验'}}},{result:'{}'},{result:{...summary,checks:[{exit:1}]} }])
+ for(const row of [{result:{...summary,checks:[{cmd:"npm test",exit:0,fail:0,skip:0}]}},{model:ds},{model:null},{type:'message'},{session_id:''},{is_error:true},{permission_denials:[{}]},{result:'DONE'},{result:{...summary,checks:[]}},{result:{...summary,ac:{A:'未验'}}},{result:'{}'},{result:{...summary,checks:[{exit:1}]} }])
   assert.ok(collect({...ok,...row},j,0).reason)
  assert.ok(collect(ok,j,1).reason)
  assert.ok(collect(ok,{...j,session:'other'},0).reason)

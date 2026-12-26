@@ -48,18 +48,20 @@ $web-code-move-gated 继续 orders 任务，核对上次候选和证据，只处
 
 工作流按改动风险分级。比如订单导出涉及敏感信息或权限变化时，会升级为 L3。主会话负责决策和核对证据，子任务回传改动位置、验证结果与未完成项。宿主不支持独立验收时，报告会标出缺口。
 
-## UW V6.9.2
+## UW V7.0.1
+
+单独输入 `uw` 会显示状态和模式菜单。新任务未指定模式时先确认，续办沿用该变更已选的模式。查询状态直接回答。四种模式共用[执行清单](skills/unified-dev-workflow/references/execution.md)，覆盖离线预检、补充验证复用、验收前核证、进度和预算提醒、精简交接与依赖排程。
 
 主会话确认需求、判断风险、调度和裁决交付。实施者负责开发、自测与修复。L2 保留独立规格验收，L3 先做规格验收，再由另一名验收者做对抗验收。
 
 | 模式 | 适用场景 |
 | --- | --- |
-| `uw --hybrid` | Codex 默认。按角色和复杂度分配原生与 CodeBuddy 任务 |
+| `uw --hybrid` | 按角色和复杂度分配原生与 CodeBuddy 任务 |
 | `uw --native` | 只使用宿主原生能力 |
 | `uw --ds` | CodeBuddy DS Flash 负责实施、自测与返工，独立验收走原生 |
 | `uw --low` | 子任务使用 CodeBuddy 的 DS Flash 和 Hy4.1 Flash，按角色分工，仍可能消耗额度 |
 
-外部派工需要已登录的 CodeBuddy CLI 和相应授权。调度器按票记录用量和耗时，达到软预算后检查是否需要交接。含 `.env` 的项目先按文件清单隔离，再核对摘要后同步。支持 `pnpm test:unit` 等脚本和明确授权的 Docker 检查。详见[调用示例](skills/unified-dev-workflow/PROMPT.md)和[调度、预算与隔离](skills/unified-dev-workflow/references/external-dispatch.md)。
+外部派工需要已登录的 CodeBuddy CLI 和相应授权。调度器按票记录用量和耗时，普通执行者超预算默认精简交接，必要短收尾凭已有批准记录限一次。含 `.env` 时，受限文件编辑可留在原目录，通用 Agent 和项目命令仍须隔离。核实并复用同一变更的授权与安全副本，合并同权限检查，保留宿主审批。宿主拒绝操作时，优先查找已授权且安全性等效的替代路径，确无替代方案才申请最小必要权限。相关锁文件变化后强制重新实测。支持 `pnpm test:unit` 等脚本和明确授权的 Docker 检查。详见[调用示例](skills/unified-dev-workflow/PROMPT.md)和[调度、预算与隔离](skills/unified-dev-workflow/references/external-dispatch.md)。
 
 ## 快速开始
 
@@ -131,6 +133,6 @@ $project-architecture record 只登记已确认的 D-3，先不改 AGENTS.md，�
 
 维护时从 [skills/](skills/) 修改源文件，新增技能需同步 [skills.json](skills.json)。运行 `npm test` 在临时目录验证安装行为，再用 `npm run doctor` 对照本机副本。升级已有技能前请先比较差异并备份。
 
-文件检查通过只能说明结构符合要求。要验证工作流实际如何处理任务，可以从 [UW 的 110 道测试题](skills/unified-dev-workflow/test-prompts.json) 开始。
+文件检查通过只能说明结构符合要求。要验证工作流实际如何处理任务，可以从 [UW 的 130 道测试题](skills/unified-dev-workflow/test-prompts.json) 开始。
 
 在新会话中说“评测一下 UW”，Skill Eval 会先展示抽题方案和预计调用量，确认后再采集。查看[历史成绩与回归基线](https://github.com/jimchou-h/skill-eval/tree/main/suites/uw/regression)。
