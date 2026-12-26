@@ -2,6 +2,7 @@
   "skills": {
     "unified-dev-workflow": "agents",
     "project-quality": "codex",
+    "project-architecture": "agents",
     "project-memory": "agents",
     "browser-acceptance": "agents"
   },

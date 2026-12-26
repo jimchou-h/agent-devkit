@@ -2,7 +2,7 @@
 
 [快速开始](#快速开始) · [技能清单](skills.json) · [Skill Eval](https://github.com/jimchou-h/skill-eval) · [MIT](LICENSE)
 
-一套给编程 Agent 用的开发工具，覆盖需求拆解、代码检查、浏览器验收、跨会话交接和 Skill 评测。可以用 `$unified-dev-workflow` 走完整流程，也可以单独调用某个 Skill。
+一套给编程 Agent 用的开发工具，覆盖需求拆解、代码检查、技术债审查、浏览器验收、跨会话交接和 Skill 评测。可以用 `$unified-dev-workflow` 走完整流程，也可以单独调用某个 Skill。
 
 ## 同样是修 Bug，什么时候需要独立验收？
 
@@ -52,9 +52,29 @@ $unified-dev-workflow 复制订单号后页面提示成功，但剪贴板是空�
 | --- | --- |
 | [规划、开发与验收](skills/unified-dev-workflow/SKILL.md) | `$unified-dev-workflow 给订单列表增加导出功能，先列验收条件。` |
 | [检查代码质量](skills/project-quality/SKILL.md) | `$project-quality 检查这次改动，把新增问题和历史问题分开。` |
+| [审查与管理技术债](skills/project-architecture/SKILL.md) | `$project-architecture 只读审查本次变更，分开列出值得修的问题和可沉淀的规则。允许零发现。` |
 | [换会话继续工作](skills/project-memory/SKILL.md) | `$project-memory 记录本轮决策、验证结果和下一步。` |
 | [验证页面流程和布局](skills/browser-acceptance/SKILL.md) | `$browser-acceptance 用测试数据检查手机宽度下结算按钮是否被遮挡。` |
 | [评测一个 Skill](https://github.com/jimchou-h/skill-eval) | `$skill-eval 检查我的开发工作流有没有失效链接。` |
+
+### 代码质量与技术债审查
+
+想知道这次改动是否容易读懂、同一条业务规则是否在多处重复实现，可以用 `$project-quality` 做[代码设计复核](skills/project-quality/references/code-design.md)。它只读相关差异和必要调用方。需要扫描时可同时提出，扫描结果与设计判断分开报告。
+
+```text
+$project-quality 只复核这次价格筛选的设计，检查列表和导出有没有重复实现同一规则。
+$project-quality 扫描本次改动，并单独列出可读性和复用方面的问题。
+```
+
+需要追踪跨需求的技术债时，用 `$project-architecture`。默认 `review`，它和 `revisit` 都只读。只有 `record` 可以写入已确认的文档条目。三个模式可独立使用，UW 不会自动调用。
+
+```text
+$project-architecture revisit 这次要开放新的导出权限，哪些已登记的技术债会影响方案？
+$project-architecture review 只看本次改动引入或放大的技术债，允许零发现。
+$project-architecture record 只登记已确认的 D-3，先不改 AGENTS.md，也不处理其他建议。
+```
+
+架构审查的[12 道场景题](skills/project-architecture/test-prompts.json)覆盖上述三种模式。[Skill Eval 评测说明](https://github.com/jimchou-h/skill-eval/tree/main/suites/project-architecture)提供分组题库、评分标准和历史记录。
 
 项目记忆按工作树保存在本地。浏览器验收需要宿主提供浏览器操作能力。OpenSpec、代码检查工具和第三方技能按任务使用，见[依赖清单](skills.json)。安装脚本不会自动安装这些工具。
 
@@ -71,7 +91,7 @@ $unified-dev-workflow 复制订单号后页面提示成功，但剪贴板是空�
 
 | 目录 | 技能 |
 | --- | --- |
-| `~/.agents/skills` | unified-dev-workflow、project-memory、browser-acceptance |
+| `~/.agents/skills` | unified-dev-workflow、project-architecture、project-memory、browser-acceptance |
 | `~/.codex/skills` | project-quality、可选的外部 skill-eval。设置了 `CODEX_HOME` 时使用其下的 `skills` 目录 |
 
 维护时从 [skills/](skills/) 修改源文件，新增技能需同步 [skills.json](skills.json)。运行 `npm test` 在临时目录验证安装行为，再用 `npm run doctor` 对照本机副本。升级已有技能前请先比较差异并备份。
