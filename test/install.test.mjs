@@ -100,6 +100,7 @@ test('new local skills require safe names and private files cannot ship',t=>{
   invoke('new-skill.mjs',args,1);
   assert.match(run('','--list'),/example-tool/);
   const dir=join(root,'skills/example-tool');
+  assert.match(readFileSync(join(dir,'CHANGELOG.md'),'utf8'),/未发布 · 0\.1\.0/);
   writeFileSync(join(dir,'test-prompts.json'),'[]');
   invoke('skills.mjs',['--install','example-tool'],1);
   writeFileSync(join(dir,'test-prompts.json'),'[{"id":1,"prompt":"x","expected":"y"}]');

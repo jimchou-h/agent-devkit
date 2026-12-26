@@ -19,6 +19,10 @@ writeFileSync(join(dir,'SKILL.md'),[
   '# '+name,'',description.trim(),'','## 适用范围','','请补充触发条件、所需输入和权限边界。','',
   '## 执行与验证','','请补充处理步骤、退出条件和可核验证据。',''
 ].join('\n'),{flag:'wx'});
+writeFileSync(join(dir,'CHANGELOG.md'),[
+  '# '+name+' 升级记录','','## 未发布 · 0.1.0','','- 背景与目标待补充。',
+  '- 行为变化与兼容性待补充。','- 尚未验证。发布前记录结果和遗留事项。',''
+].join('\n'),{flag:'wx'});
 config.skills[name]=target;
 const tmp=join(root,randomUUID()+'.tmp');
 writeFileSync(tmp,JSON.stringify(config,null,2)+'\n',{flag:'wx'});

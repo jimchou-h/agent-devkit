@@ -2,7 +2,26 @@
 
 个人 Skill 管理与分发中心。这里维护可跨项目复用的 Skill、脚本、参考资料和合成场景题。安装目录是运行副本。项目专属配置留在业务仓库，真实答卷、评测成绩和回归基线由 [Skill Eval](https://github.com/jimchou-h/skill-eval) 管理。
 
-[选择技能](#按需选择-skill) · [管理与分发](#管理与分发) · [Web 迁移](#web-迁移) · [技能清单](skills.json) · [MIT](LICENSE)
+[升级与交接](#升级与交接) · [选择技能](#按需选择-skill) · [管理与分发](#管理与分发) · [Web 迁移](#web-迁移) · [技能清单](skills.json) · [MIT](LICENSE)
+
+## 升级与交接
+
+每个内置 Skill 的 CHANGELOG.md 记录版本演进。日常调用无需加载。换窗口维护时先看对应日志最近一条，按需追溯历史，再核对当前文件、Git 状态与本机副本。
+
+[UW](skills/unified-dev-workflow/CHANGELOG.md) · [架构审查](skills/project-architecture/CHANGELOG.md) · [代码质量](skills/project-quality/CHANGELOG.md) · [项目记忆](skills/project-memory/CHANGELOG.md) · [浏览器验收](skills/browser-acceptance/CHANGELOG.md) · [Web 迁移](skills/web-code-move-gated/CHANGELOG.md)
+
+| 需要接续的信息 | 去哪里查 |
+|---|---|
+| 升级原因、行为变化、兼容性和未验证事项 | 对应 Skill 的 CHANGELOG.md |
+| 为什么这样设计、哪些约束需要保留 | [设计决策](docs/DECISIONS.md) |
+| 使用中发现的问题、修复状态与证据边界 | [使用反馈](docs/FEEDBACK.md) |
+| 下一步做什么、什么时候启动、怎样判断效果 | [后续计划](docs/ROADMAP.md) |
+| 当前用法、安装目标和分发差异 | SKILL.md、skills.json、npm run doctor |
+| 具体代码变化和回退依据 | Git 提交与版本差异 |
+| 题库、实际成绩、失败案例及回归基线 | 独立 skill-eval 仓库的 suites 目录 |
+| 业务决策、当前候选、验证证据和阻塞事项 | 原项目的流程记录、决策记录或项目记忆 |
+
+日志随技能分发。仅写可共享的摘要，私有项目数据、真实用量明细及凭据留在原环境。历史授权不能自动转为新任务授权。
 
 ## 管理与分发
 
@@ -22,7 +41,7 @@
 
 ### 收录新技能
 
-1. 通用技能用小写短横线名称，目标选 `agents` 或 `codex`。新建命令只生成草稿和 [skills.json](skills.json) 登记。已有目录可直接手动登记。私有业务规则、固定账号、域名和项目路径留在项目内。
+1. 通用技能用小写短横线名称，目标选 `agents` 或 `codex`。新建命令生成草稿、升级日志模板和 [skills.json](skills.json) 登记。已有目录可直接手动登记。私有业务规则、固定账号、域名和项目路径留在项目内。
 2. 完善 `skills/<名称>/SKILL.md` 的版本、触发场景、输入、权限、执行和验收，按需添加 references、scripts 和 test-prompts.json。每题包含唯一 id、prompt、expected，可选 fixture。题面使用合成数据。
 3. 添加下方使用示例。运行 doctor 和测试，审查全部将分发的文件；文件名检查无法识别所有私密内容。正式评测使用独立的 skill-eval 仓库。不要把 runs、个人工作区、依赖目录或真实答卷复制到技能目录。
 4. 有独立运行框架的工具可保留独立仓库。Skill Eval 通过外部入口集成，不在这里维护副本。
