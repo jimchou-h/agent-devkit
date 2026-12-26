@@ -20,6 +20,7 @@ function fixture(t) {
     }
   }
   copyFileSync(join(src,'skills.json'),join(root,'skills.json'));
+  copyFileSync(join(src,'LICENSE'),join(root,'LICENSE'));
   const home=join(tmp,'home');
   const file=join(home,'.codex/skills/skill-eval/SKILL.md');
   function run(tool,...args) {
@@ -38,7 +39,13 @@ function fixture(t) {
     writeFileSync(join(dir,'skills/skill-eval/SKILL.md'),'---\nname: skill-eval\n---\nExternal fixture\n评测仓库相对本文件所在目录为 `../..`。\n');
     return dir;
   }
-  return {file,run,create};
+  function invoke(script,args,code=0) {
+    const env={...process.env,HOME:home,USERPROFILE:home,CODEX_HOME:join(home,'.codex'),SKILL_EVAL_HOME:''};
+    const r=spawnSync(process.execPath,[join(root,'scripts',script),...args],{cwd:tmp,env,encoding:'utf8'});
+    assert.equal(r.status,code,r.stderr);
+    return r.stdout+r.stderr;
+  }
+  return {file,run,create,invoke,root,tmp,home};
 }
 for(const mode of ['sibling','env']) test(mode+' lookup and idempotent installation',t=>{
   const {file,run,create}=fixture(t);
@@ -61,4 +68,41 @@ test('missing tool and invalid explicit paths never bind a different repository'
   assert.match(run(create('wrong','other'),'--install'),/SKILL_EVAL_HOME 无效/);
   assert.equal(existsSync(file),false);
   assert(existsSync(join(dirname(dirname(file)),'project-quality/SKILL.md')));
+});
+
+test('catalog, selective distribution and export do not overwrite',t=>{
+  const {run,invoke,home,tmp}=fixture(t);
+  const name='web-code-move-gated';
+  assert.match(run('','--list'),/web-code-move-gated .*内置 .*\d+/);
+  run('','--install',name);
+  const dir=join(home,'.agents/skills');
+  assert.deepEqual(readdirSync(dir),[name]);
+  const installed=join(dir,name,'SKILL.md');
+  writeFileSync(installed,'local');
+  run('','--install',name);
+  assert.equal(readFileSync(installed,'utf8'),'local');
+  const dest=join(tmp,'导出');
+  run('','--export',dest,name);
+  assert(existsSync(join(dest,name,'scripts/scan-gate.mjs')));
+  assert(existsSync(join(dest,'LICENSE')));
+  const manifest=JSON.parse(readFileSync(join(dest,'manifest.json'),'utf8'));
+  assert.deepEqual(manifest.skills.map(s=>s.name),[name]);
+  assert.match(manifest.skills[0].files['SKILL.md'],/^[a-f0-9]{64}$/);
+  invoke('skills.mjs',['--export',dest,name],1);
+  invoke('skills.mjs',['--install','unknown-skill'],1);
+});
+test('new local skills require safe names and private files cannot ship',t=>{
+  const {invoke,run,root}=fixture(t);
+  const args=['example-tool','agents','示例'];
+  invoke('new-skill.mjs',['../bad','agents','test'],1);
+  invoke('new-skill.mjs',['skill-eval','codex','test'],1);
+  invoke('new-skill.mjs',args);
+  invoke('new-skill.mjs',args,1);
+  assert.match(run('','--list'),/example-tool/);
+  const dir=join(root,'skills/example-tool');
+  writeFileSync(join(dir,'test-prompts.json'),'[]');
+  invoke('skills.mjs',['--install','example-tool'],1);
+  writeFileSync(join(dir,'test-prompts.json'),'[{"id":1,"prompt":"x","expected":"y"}]');
+  writeFileSync(join(dir,'.env'),'fake');
+  assert.match(invoke('skills.mjs',['--install','example-tool'],1),/禁止分发/);
 });

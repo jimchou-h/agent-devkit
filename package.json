@@ -9,6 +9,9 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "doctor": "node scripts/skills.mjs",
-    "install:skills": "node scripts/skills.mjs --install"
+    "install:skills": "node scripts/skills.mjs --install",
+    "list:skills": "node scripts/skills.mjs --list",
+    "export:skills": "node scripts/skills.mjs --export",
+    "new:skill": "node scripts/new-skill.mjs"
   }
 }

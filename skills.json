@@ -4,7 +4,8 @@
     "project-quality": "codex",
     "project-architecture": "agents",
     "project-memory": "agents",
-    "browser-acceptance": "agents"
+    "browser-acceptance": "agents",
+    "web-code-move-gated": "agents"
   },
   "optional": [
     "openspec-explore",

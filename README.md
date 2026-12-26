@@ -1,8 +1,42 @@
 # Agent DevKit
 
-[快速开始](#快速开始) · [技能清单](skills.json) · [Skill Eval](https://github.com/jimchou-h/skill-eval) · [MIT](LICENSE)
+个人 Skill 管理与分发中心。这里维护可跨项目复用的 Skill、脚本、参考资料和合成场景题。安装目录是运行副本。项目专属配置留在业务仓库，真实答卷、评测成绩和回归基线由 [Skill Eval](https://github.com/jimchou-h/skill-eval) 管理。
 
-一套给编程 Agent 用的开发工具，覆盖需求拆解、代码检查、技术债审查、浏览器验收、跨会话交接和 Skill 评测。可以用 `$unified-dev-workflow` 走完整流程，也可以单独调用某个 Skill。
+[选择技能](#按需选择-skill) · [管理与分发](#管理与分发) · [Web 迁移](#web-迁移) · [技能清单](skills.json) · [MIT](LICENSE)
+
+## 管理与分发
+
+在仓库根目录使用 Node.js 24+。管理脚本只依赖 Node 内置模块。技能内部可能另需项目工具。
+
+| 操作 | 命令 |
+| --- | --- |
+| 查看内置及已定位的外部技能、题数和安装差异 | `npm run list:skills` |
+| 核对登记、名称、文档链接、题库和副本 | `npm run doctor` |
+| 只安装指定技能，可空格分隔多个名称 | `npm run install:skills -- web-code-move-gated` |
+| 安装全部缺失项，保留已有副本 | `npm run install:skills` |
+| 将内置技能导出到不存在的新目录 | `npm run export:skills -- ./runs/web-kit web-code-move-gated browser-acceptance` |
+| 创建并登记新技能 | `npm run new:skill -- example-tool agents "检查示例项目的约定"` |
+| 在临时工作区测试分发与迁移门禁 | `npm test` |
+
+导出目录包含所选技能、本仓库 LICENSE 和记录安装位置及逐文件 SHA-256 的 manifest.json。交付前仍需核对第三方资产授权。导出不会安装，已有目录不会被覆盖。安装位置取自清单。检测到同名副本时先对比并备份，保留个人修改，确认后由维护者迁出旧副本再安装。
+
+### 收录新技能
+
+1. 通用技能用小写短横线名称，目标选 `agents` 或 `codex`。新建命令只生成草稿和 [skills.json](skills.json) 登记。已有目录可直接手动登记。私有业务规则、固定账号、域名和项目路径留在项目内。
+2. 完善 `skills/<名称>/SKILL.md` 的版本、触发场景、输入、权限、执行和验收，按需添加 references、scripts 和 test-prompts.json。每题包含唯一 id、prompt、expected，可选 fixture。题面使用合成数据。
+3. 添加下方使用示例。运行 doctor 和测试，审查全部将分发的文件；文件名检查无法识别所有私密内容。正式评测使用独立的 skill-eval 仓库。不要把 runs、个人工作区、依赖目录或真实答卷复制到技能目录。
+4. 有独立运行框架的工具可保留独立仓库。Skill Eval 通过外部入口集成，不在这里维护副本。
+
+## Web 迁移
+
+[web-code-move-gated 2.0.0](skills/web-code-move-gated/SKILL.md) 按旧版、参考实现和目标工程逐模块迁移。默认 web 配置不指定组件库；Vue 2 到 Vue 3 可选专门规则。先确认范围与依赖，再对照接口、流程、旧文件和各页面视觉。
+
+```text
+$web-code-move-gated 先只读评估旧订单列表，参考目标工程的商品列表，列出依赖阻塞和验收范围。
+$web-code-move-gated 继续 orders 任务，核对上次候选和证据，只处理已批准范围，完成后交人工签收。
+```
+
+[迁移门禁](skills/web-code-move-gated/references/gate.md) 先用 --plan 只读预览，复核范围和命令后再用外部保留的摘要执行。--finish 还要求 E2E 有实际通过数、四类证据完整且源码未变。FINISHED 之后仍待人工签收。旧项目配置需按新格式转换。查看[合成场景题](skills/web-code-move-gated/test-prompts.json)和评测仓库中的 `suites/web-code-move-gated/` 验证记录。
 
 ## 同样是修 Bug，什么时候需要独立验收？
 
@@ -54,6 +88,7 @@ $unified-dev-workflow 复制订单号后页面提示成功，但剪贴板是空�
 | [检查代码质量](skills/project-quality/SKILL.md) | `$project-quality 检查这次改动，把新增问题和历史问题分开。` |
 | [审查与管理技术债](skills/project-architecture/SKILL.md) | `$project-architecture 只读审查本次变更，分开列出值得修的问题和可沉淀的规则。允许零发现。` |
 | [换会话继续工作](skills/project-memory/SKILL.md) | `$project-memory 记录本轮决策、验证结果和下一步。` |
+| [迁移 Web 应用](skills/web-code-move-gated/SKILL.md) | `$web-code-move-gated 只读核对旧工程和目标范例，先给出迁移范围。` |
 | [验证页面流程和布局](skills/browser-acceptance/SKILL.md) | `$browser-acceptance 用测试数据检查手机宽度下结算按钮是否被遮挡。` |
 | [评测一个 Skill](https://github.com/jimchou-h/skill-eval) | `$skill-eval 检查我的开发工作流有没有失效链接。` |
 
@@ -91,7 +126,7 @@ $project-architecture record 只登记已确认的 D-3，先不改 AGENTS.md，�
 
 | 目录 | 技能 |
 | --- | --- |
-| `~/.agents/skills` | unified-dev-workflow、project-architecture、project-memory、browser-acceptance |
+| `~/.agents/skills` | unified-dev-workflow、project-architecture、project-memory、browser-acceptance、web-code-move-gated |
 | `~/.codex/skills` | project-quality、可选的外部 skill-eval。设置了 `CODEX_HOME` 时使用其下的 `skills` 目录 |
 
 维护时从 [skills/](skills/) 修改源文件，新增技能需同步 [skills.json](skills.json)。运行 `npm test` 在临时目录验证安装行为，再用 `npm run doctor` 对照本机副本。升级已有技能前请先比较差异并备份。
