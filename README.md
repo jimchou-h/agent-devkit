@@ -14,6 +14,19 @@
 
 工作流按改动风险分级。比如订单导出涉及敏感信息或权限变化时，会升级为 L3。主会话负责决策和核对证据，子任务回传改动位置、验证结果与未完成项。宿主不支持独立验收时，报告会标出缺口。
 
+## UW V6.9.2
+
+主会话确认需求、判断风险、调度和裁决交付。实施者负责开发、自测与修复。L2 保留独立规格验收，L3 先做规格验收，再由另一名验收者做对抗验收。
+
+| 模式 | 适用场景 |
+| --- | --- |
+| `uw --hybrid` | Codex 默认。按角色和复杂度分配原生与 CodeBuddy 任务 |
+| `uw --native` | 只使用宿主原生能力 |
+| `uw --ds` | CodeBuddy DS Flash 负责实施、自测与返工，独立验收走原生 |
+| `uw --low` | 子任务使用 CodeBuddy 的 DS Flash 和 Hy4.1 Flash，按角色分工，仍可能消耗额度 |
+
+外部派工需要已登录的 CodeBuddy CLI 和相应授权。调度器按票记录用量和耗时，达到软预算后检查是否需要交接。含 `.env` 的项目先按文件清单隔离，再核对摘要后同步。支持 `pnpm test:unit` 等脚本和明确授权的 Docker 检查。详见[调用示例](skills/unified-dev-workflow/PROMPT.md)和[调度、预算与隔离](skills/unified-dev-workflow/references/external-dispatch.md)。
+
 ## 快速开始
 
 准备 Node.js 24 或更高版本。安装脚本只用 Node.js 内置模块，在仓库根目录直接运行。
@@ -41,26 +54,28 @@ $unified-dev-workflow 复制订单号后页面提示成功，但剪贴板是空�
 | [检查代码质量](skills/project-quality/SKILL.md) | `$project-quality 检查这次改动，把新增问题和历史问题分开。` |
 | [换会话继续工作](skills/project-memory/SKILL.md) | `$project-memory 记录本轮决策、验证结果和下一步。` |
 | [验证页面流程和布局](skills/browser-acceptance/SKILL.md) | `$browser-acceptance 用测试数据检查手机宽度下结算按钮是否被遮挡。` |
-| [评测一个 Skill](skills/skill-eval/SKILL.md) | `$skill-eval 检查我的开发工作流有没有失效链接。` |
+| [评测一个 Skill](https://github.com/jimchou-h/skill-eval) | `$skill-eval 检查我的开发工作流有没有失效链接。` |
 
 项目记忆按工作树保存在本地。浏览器验收需要宿主提供浏览器操作能力。OpenSpec、代码检查工具和第三方技能按任务使用，见[依赖清单](skills.json)。安装脚本不会自动安装这些工具。
 
 ## 连接 Skill Eval（可选）
 
-本仓库维护五个 Skill 的日常入口。独立的 `skill-eval` 仓库提供评分、模型接入、版本对比和历史评测数据。只用前四个 Skill 时可以跳过这一步。
+本仓库维护开发与验收相关的 Skill。独立的 `skill-eval` 仓库维护评测入口并提供评分、模型接入、版本对比和历史评测数据。不使用 `$skill-eval` 时可以跳过这一步。
 
 - **同级目录**　将 `agent-devkit` 和 `skill-eval` 放在同一父目录。在评测仓库运行 `npm ci --ignore-scripts`，再回到本仓库运行快速开始中的两条命令。
 - **不同目录**　在评测仓库装好依赖后，用 PowerShell 执行 `$env:SKILL_EVAL_HOME = (Get-Location).Path`。在同一终端切换到本仓库，再运行检查和安装命令。
 
-安装时会将核验过的评测仓库路径写入本机副本。若已安装但未绑定路径，请在启动客户端前设置 `SKILL_EVAL_HOME`。已有旧版入口时，先备份到技能扫描目录之外，再按需迁移。
+安装时从评测仓库读取 `skills/skill-eval/SKILL.md`，将核验过的仓库路径写入本机副本。找不到评测仓库或入口时只跳过该可选项。若已安装但未绑定路径，请在启动客户端前设置 `SKILL_EVAL_HOME`。已有旧版入口时，先备份到技能扫描目录之外，再按需迁移。
 
 ## 安装位置与维护
 
 | 目录 | 技能 |
 | --- | --- |
 | `~/.agents/skills` | unified-dev-workflow、project-memory、browser-acceptance |
-| `~/.codex/skills` | project-quality、skill-eval。设置了 `CODEX_HOME` 时使用其下的 `skills` 目录 |
+| `~/.codex/skills` | project-quality、可选的外部 skill-eval。设置了 `CODEX_HOME` 时使用其下的 `skills` 目录 |
 
 维护时从 [skills/](skills/) 修改源文件，新增技能需同步 [skills.json](skills.json)。运行 `npm test` 在临时目录验证安装行为，再用 `npm run doctor` 对照本机副本。升级已有技能前请先比较差异并备份。
 
-文件检查通过只能说明结构符合要求。要验证工作流实际如何处理任务，可以从 [UW 的 66 道测试题](skills/unified-dev-workflow/test-prompts.json) 开始。
+文件检查通过只能说明结构符合要求。要验证工作流实际如何处理任务，可以从 [UW 的 110 道测试题](skills/unified-dev-workflow/test-prompts.json) 开始。
+
+在新会话中说“评测一下 UW”，Skill Eval 会先展示抽题方案和预计调用量，确认后再采集。查看[历史成绩与回归基线](https://github.com/jimchou-h/skill-eval/tree/main/suites/uw/regression)。

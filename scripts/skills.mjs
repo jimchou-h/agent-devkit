@@ -10,22 +10,25 @@ const config = JSON.parse(readFileSync(join(root, 'skills.json'), 'utf8'));
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 1 || args[0] !== '--install')) throw Error('Use --install or no arguments');
 const paths = { agents: join(homedir(), '.agents/skills'), codex: join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'skills') };
-const configured = process.env.SKILL_EVAL_HOME;
+const configured = process.env[config.tools['skill-eval']];
 const evaluator = resolve(configured || join(root,'../skill-eval'));
 function isEvaluator(dir) {
   try {
     return statSync(join(dir,'cli.cjs')).isFile() &&
+      lstatSync(join(dir,'skills/skill-eval')).isDirectory() &&
+      lstatSync(join(dir,'skills/skill-eval/SKILL.md')).isFile() &&
       JSON.parse(readFileSync(join(dir,'package.json'),'utf8')).name === 'skill-eval';
   } catch { return false; }
 }
 const available = isEvaluator(evaluator);
 if (available) console.log('已定位评测工具',evaluator);
-else console.warn(configured ? 'SKILL_EVAL_HOME 无效，请核对包名和 cli.cjs' : '评测工具未定位，请设置 SKILL_EVAL_HOME');
+else console.warn(configured ? 'SKILL_EVAL_HOME 无效，请核对包名、cli.cjs 和技能入口' : '评测工具未定位，请设置 SKILL_EVAL_HOME');
 
 function installedEntry(text) {
-  if (!available) return text;
+  const relative = '评测仓库相对本文件所在目录为 `../..`。';
+  if (!text.includes(relative)) throw Error('评测入口缺少仓库标记');
   const marker = '评测仓库根目录为 ' + JSON.stringify(evaluator.replaceAll('\\','/')) + '。';
-  return text.trimEnd() + '\n\n' + marker + '\n';
+  return text.replace(relative, () => marker);
 }
 const missing = [];
 const locations = name => Object.values(paths).map(base => join(base,name)).filter(p => lstatSync(p,{throwIfNoEntry:false}));
@@ -41,9 +44,11 @@ function hash(dir, entry) {
   }
   return h.digest('hex');
 }
-for (const [name, target] of Object.entries(config.skills)) {
+const sources = Object.entries(config.skills).map(([name,target])=>[name,target,join(root,'skills',name)]);
+if (available) sources.push(['skill-eval','codex',join(evaluator,'skills/skill-eval')]);
+for (const [name, target, src] of sources) {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || !Object.hasOwn(paths,target)) throw Error(name);
-  const src = join(root,'skills',name);
+  if (!lstatSync(src).isDirectory()) throw Error('Unexpected skill directory: '+name);
   const text = readFileSync(join(src,'SKILL.md'),'utf8');
   if (!text.split(/\r?\n/).includes('name: '+name)) throw Error('Unexpected skill name: '+name);
   for (const file of readdirSync(src,{recursive:true}).filter(f=>f.endsWith('.md'))) {

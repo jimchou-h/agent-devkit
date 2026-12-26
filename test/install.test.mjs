@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, copyFileSync, realpathSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, copyFileSync, realpathSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -34,6 +34,8 @@ function fixture(t) {
     mkdirSync(dir);
     writeFileSync(join(dir,'package.json'),JSON.stringify({name:pkg}));
     writeFileSync(join(dir,'cli.cjs'),"throw Error('doctor must not execute the evaluator')");
+    mkdirSync(join(dir,'skills/skill-eval'),{recursive:true});
+    writeFileSync(join(dir,'skills/skill-eval/SKILL.md'),'---\nname: skill-eval\n---\nExternal fixture\n评测仓库相对本文件所在目录为 `../..`。\n');
     return dir;
   }
   return {file,run,create};
@@ -45,6 +47,7 @@ for(const mode of ['sibling','env']) test(mode+' lookup and idempotent installat
   const env=mode==='env'?dir:'';
   run(env,'--install');
   const entry=readFileSync(file,'utf8');
+  assert.match(entry,/External fixture/);
   assert(entry.includes('评测仓库根目录为 '+JSON.stringify(dir.replaceAll('\\','/'))+'。'));
   assert.doesNotMatch(run(env),/有差异|待安装/);
   writeFileSync(file,'existing legacy installation');
@@ -56,5 +59,6 @@ test('missing tool and invalid explicit paths never bind a different repository'
   assert.match(run(''),/评测工具未定位/);
   create('skill-eval');
   assert.match(run(create('wrong','other'),'--install'),/SKILL_EVAL_HOME 无效/);
-  assert.doesNotMatch(readFileSync(file,'utf8'),/评测仓库根目录为/);
+  assert.equal(existsSync(file),false);
+  assert(existsSync(join(dirname(dirname(file)),'project-quality/SKILL.md')));
 });

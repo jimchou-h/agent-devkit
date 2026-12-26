@@ -3,8 +3,7 @@
     "unified-dev-workflow": "agents",
     "project-quality": "codex",
     "project-memory": "agents",
-    "browser-acceptance": "agents",
-    "skill-eval": "codex"
+    "browser-acceptance": "agents"
   },
   "optional": [
     "openspec-explore",
