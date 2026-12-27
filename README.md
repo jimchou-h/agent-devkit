@@ -8,10 +8,11 @@
 
 每个内置 Skill 的 CHANGELOG.md 记录版本演进。日常调用无需加载。换窗口维护时先看对应日志最近一条，按需追溯历史，再核对当前文件、Git 状态与本机副本。
 
-[UW](skills/unified-dev-workflow/CHANGELOG.md) · [架构审查](skills/project-architecture/CHANGELOG.md) · [代码质量](skills/project-quality/CHANGELOG.md) · [项目记忆](skills/project-memory/CHANGELOG.md) · [浏览器验收](skills/browser-acceptance/CHANGELOG.md) · [Web 迁移](skills/web-code-move-gated/CHANGELOG.md)
+[UW](skills/unified-dev-workflow/CHANGELOG.md) · [架构治理](skills/architecture-governance/CHANGELOG.md) · [架构审查](skills/project-architecture/CHANGELOG.md) · [代码质量](skills/project-quality/CHANGELOG.md) · [项目记忆](skills/project-memory/CHANGELOG.md) · [浏览器验收](skills/browser-acceptance/CHANGELOG.md) · [Web 迁移](skills/web-code-move-gated/CHANGELOG.md)
 
 | 需要接续的信息 | 去哪里查 |
 |---|---|
+| 新增或优化 Skill 的方法与验证要求 | [维护约定](AGENTS.md#新增与优化-skill) · [写作参考](lib/writing-great-skills/SKILL.md) · [术语表](lib/writing-great-skills/GLOSSARY.md) |
 | 升级原因、行为变化、兼容性和未验证事项 | 对应 Skill 的 CHANGELOG.md |
 | 为什么这样设计、哪些约束需要保留 | [设计决策](docs/DECISIONS.md) |
 | 使用中发现的问题、修复状态与证据边界 | [使用反馈](docs/FEEDBACK.md) |
@@ -67,11 +68,11 @@ $web-code-move-gated 继续 orders 任务，核对上次候选和证据，只处
 
 工作流按改动风险分级。比如订单导出涉及敏感信息或权限变化时，会升级为 L3。主会话负责决策和核对证据，子任务回传改动位置、验证结果与未完成项。宿主不支持独立验收时，报告会标出缺口。
 
-## UW V7.0.1
+## UW V7.3.2
 
-单独输入 `uw` 会显示状态和模式菜单。新任务未指定模式时先确认，续办沿用该变更已选的模式。查询状态直接回答。四种模式共用[执行清单](skills/unified-dev-workflow/references/execution.md)，覆盖离线预检、补充验证复用、验收前核证、进度和预算提醒、精简交接与依赖排程。
+单独输入 `uw` 会显示状态和模式菜单。明确 L1 如 `uw 修复按钮错位` 直接在当前会话完成，指定 `--low` 则一次外派。其他新任务未指定模式时先确认，续办沿用该变更已选的模式。查询状态直接回答。四种模式共用[执行清单](skills/unified-dev-workflow/references/execution.md)，覆盖离线预检、补充验证复用、验收前核证、进度和预算提醒、精简交接与依赖排程。
 
-主会话确认需求、判断风险、调度和裁决交付。实施者负责开发、自测与修复。L2 保留独立规格验收，L3 先做规格验收，再由另一名验收者做对抗验收。
+普通 L2 一次方案确认，一人完成开发、自测、修复和整合全检，原生模式可由主会话实施。L2 保留独立规格验收，L3 先做规格验收，再由另一名验收者做对抗验收。
 
 | 模式 | 适用场景 |
 | --- | --- |
@@ -80,7 +81,7 @@ $web-code-move-gated 继续 orders 任务，核对上次候选和证据，只处
 | `uw --ds` | CodeBuddy DS Flash 负责实施、自测与返工，独立验收走原生 |
 | `uw --low` | 子任务使用 CodeBuddy 的 DS Flash 和 Hy4.1 Flash，按角色分工，仍可能消耗额度 |
 
-外部派工需要已登录的 CodeBuddy CLI 和相应授权。调度器按票记录用量和耗时，普通执行者超预算默认精简交接，必要短收尾凭已有批准记录限一次。含 `.env` 时，受限文件编辑可留在原目录，通用 Agent 和项目命令仍须隔离。核实并复用同一变更的授权与安全副本，合并同权限检查，保留宿主审批。宿主拒绝操作时，优先查找已授权且安全性等效的替代路径，确无替代方案才申请最小必要权限。相关锁文件变化后强制重新实测。支持 `pnpm test:unit` 等脚本和明确授权的 Docker 检查。详见[调用示例](skills/unified-dev-workflow/PROMPT.md)和[调度、预算与隔离](skills/unified-dev-workflow/references/external-dispatch.md)。
+外部派工需要已登录的 CodeBuddy CLI 和相应授权。调度器按票记录用量和耗时，默认用 `run-brief` 取回执，完整记录仍可查。轻微超额可在原授权内用 `finish` 收尾一次。四种模式默认使用原项目目录与现有依赖，同目录任务自动串行，同轮复验由原独立验收者补差。续接用简报中的 `resume`，原始会话 ID 可查 `status`。保留未提交修改，冲突停止。配置文件存在不阻断开发；执行脚本前核对是否会自动读取敏感配置、联网或写入。旧版临时目录不自动迁移或删除。宿主拒绝操作时，优先查找已授权且安全性等效的替代路径，确无替代方案才申请最小必要权限。相关锁文件变化后强制重新实测。支持 `pnpm test:unit` 等脚本和明确授权的 Docker 检查。详见[调用示例](skills/unified-dev-workflow/PROMPT.md)和[调度、预算与权限](skills/unified-dev-workflow/references/external-dispatch.md)。
 
 ## 快速开始
 
@@ -107,6 +108,7 @@ $unified-dev-workflow 复制订单号后页面提示成功，但剪贴板是空�
 | --- | --- |
 | [规划、开发与验收](skills/unified-dev-workflow/SKILL.md) | `$unified-dev-workflow 给订单列表增加导出功能，先列验收条件。` |
 | [检查代码质量](skills/project-quality/SKILL.md) | `$project-quality 检查这次改动，把新增问题和历史问题分开。` |
+| [维护项目架构规则](skills/architecture-governance/SKILL.md) | `$architecture-governance init` 首次提炼并写入 AGENTS.md，架构变化后用 `sync` 更新。只读抽查用 `audit`，核对单次方案用 `check`。 |
 | [审查与管理技术债](skills/project-architecture/SKILL.md) | `$project-architecture 只读审查本次变更，分开列出值得修的问题和可沉淀的规则。允许零发现。` |
 | [换会话继续工作](skills/project-memory/SKILL.md) | `$project-memory 记录本轮决策、验证结果和下一步。` |
 | [迁移 Web 应用](skills/web-code-move-gated/SKILL.md) | `$web-code-move-gated 只读核对旧工程和目标范例，先给出迁移范围。` |
@@ -120,6 +122,15 @@ $unified-dev-workflow 复制订单号后页面提示成功，但剪贴板是空�
 ```text
 $project-quality 只复核这次价格筛选的设计，检查列表和导出有没有重复实现同一规则。
 $project-quality 扫描本次改动，并单独列出可读性和复用方面的问题。
+```
+
+在目标项目里手动调用。已有等价规则时保持原样。UW 规划直接沿用项目规则，无需加载此技能。
+
+```text
+$architecture-governance init 提炼当前项目的长期架构约束，合并到 AGENTS.md。
+$architecture-governance sync 只更新报表模块迁移后失效的规则。
+$architecture-governance audit 抽查共享入口是否仍符合约定。
+$architecture-governance check 列表和导出准备分别判断截止日，是否符合现有约束？
 ```
 
 需要追踪跨需求的技术债时，用 `$project-architecture`。默认 `review`，它和 `revisit` 都只读。只有 `record` 可以写入已确认的文档条目。三个模式可独立使用，UW 不会自动调用。
@@ -147,11 +158,11 @@ $project-architecture record 只登记已确认的 D-3，先不改 AGENTS.md，�
 
 | 目录 | 技能 |
 | --- | --- |
-| `~/.agents/skills` | unified-dev-workflow、project-architecture、project-memory、browser-acceptance、web-code-move-gated |
+| `~/.agents/skills` | unified-dev-workflow、architecture-governance、project-architecture、project-memory、browser-acceptance、web-code-move-gated |
 | `~/.codex/skills` | project-quality、可选的外部 skill-eval。设置了 `CODEX_HOME` 时使用其下的 `skills` 目录 |
 
 维护时从 [skills/](skills/) 修改源文件，新增技能需同步 [skills.json](skills.json)。运行 `npm test` 在临时目录验证安装行为，再用 `npm run doctor` 对照本机副本。升级已有技能前请先比较差异并备份。
 
-文件检查通过只能说明结构符合要求。要验证工作流实际如何处理任务，可以从 [UW 的 130 道测试题](skills/unified-dev-workflow/test-prompts.json) 开始。
+文件检查通过只能说明结构符合要求。要验证工作流实际如何处理任务，可以从 [UW 的 137 道测试题](skills/unified-dev-workflow/test-prompts.json) 开始。
 
 在新会话中说“评测一下 UW”，Skill Eval 会先展示抽题方案和预计调用量，确认后再采集。查看[历史成绩与回归基线](https://github.com/jimchou-h/skill-eval/tree/main/suites/uw/regression)。

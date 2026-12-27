@@ -1,28 +1,8 @@
-import fs from 'node:fs'
 import path from 'node:path'
 
 export function preflight(cwd) {
-  // Look at names only. Never move or rename a user's credentials.
-  const inspect = dir => {
-    const files = fs.readdirSync(dir,{withFileTypes:true})
-    if(files.some(f=>/^\.env(?:$|\.)/i.test(f.name) && !/^\.env\.(example|sample|template)$/i.test(f.name)))
-      throw Error('dotenv present: use a clean worktree or isolated copy')
-    return files
-  }
-  for(let d=path.dirname(cwd);;d=path.dirname(d)){
-    inspect(d)
-    if(path.dirname(d)===d) break
-  }
-  const walk = d => {
-    for(const f of inspect(d)){
-      if(['node_modules','.git'].includes(f.name))continue
-      if(f.isSymbolicLink()){
-        const target=path.relative(cwd,fs.realpathSync(path.join(d,f.name)))
-        if(target.startsWith('..')||path.isAbsolute(target))throw Error('external link in workspace')
-      }else if(f.isDirectory()) walk(path.join(d,f.name))
-    }
-  }
-  walk(cwd)
+  // 声明的读写路径由 inside 逐段拒绝链接，不遍历无关文件。
+  if(cwd.split(path.sep).some(part=>/^\.env(?:$|\.)/i.test(part)))throw Error('unsafe workspace')
 }
 
 export function envFor(dir,local=false) {

@@ -31,7 +31,7 @@ test('P0 environment, dotenv names, redaction and argument checks',()=>{
  assert.ok(!redact('error token=hidden').includes('hidden'))
  const dir=path.join(base,'envtest');fs.mkdirSync(dir)
  fs.writeFileSync(path.join(dir,'.env.local'),'dummy=none')
- assert.throws(()=>preflight(dir),/dotenv/)
+ assert.doesNotThrow(()=>preflight(dir))
  for(const c of ['node -e bad','npm config get','git push','pnpm test --env-file x'])
  assert.throws(()=>plan({level:'L1',mode:'low',tasks:[{...job,commands:[c]}]}))
 })

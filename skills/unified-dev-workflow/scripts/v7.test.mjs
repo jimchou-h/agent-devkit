@@ -113,7 +113,7 @@ test('live monitor emits redacted warnings before terminal result',{timeout:1400
  assert.ok(!JSON.stringify(state).includes('private text'))
 })
 
-import {scoped} from './isolate.mjs'
+import {scoped} from './scoped-edit.mjs'
 import {continuation,profile} from './budget.mjs'
 import {signature} from './evidence.mjs'
 test('701 scoped batch preserves dotenv and rejects stale plans before writing',()=>{
@@ -122,8 +122,8 @@ test('701 scoped batch preserves dotenv and rejects stale plans before writing',
  for(const file of ['a.md','b.ts','.env'])fs.writeFileSync(f(file),'old')
  const spec={cwd:fs.realpathSync(root),candidate:'r',edits:['a.md','b.ts'].map(file=>({file,from:'old',to:'new'}))}
  const {approved}=scoped(spec,true)
- assert.throws(()=>probe({cwd:root}),/dotenv/)
- assert.throws(()=>plan({mode:'low',level:'L1',tasks:[{id:'a',cwd:root,prompt:'edit',role:'implement'}]}),/dotenv/)
+ assert.equal(probe({cwd:root}).state,'ready')
+ assert.equal(plan({mode:'low',level:'L1',tasks:[{id:'a',cwd:root,prompt:'edit',role:'implement'}]}).jobs[0].cwd,spec.cwd)
  assert.throws(()=>scoped({...spec,approved,commands:[]},false))
  fs.writeFileSync(f('b.ts'),'old plus')
  assert.throws(()=>scoped({...spec,approved},false),/preview/)

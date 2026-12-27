@@ -4,51 +4,72 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
-import {isolate,sync} from './isolate.mjs'
+import {spawnSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
+import {scoped} from './scoped-edit.mjs'
 import {local} from './local.mjs'
-import {plan} from './dispatch.mjs'
+import {plan,cliArgs,run} from './dispatch.mjs'
 import {dockerCheck} from './docker.mjs'
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'uw692-')),base=path.join(root,'store')
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'uw-inplace-')),base=path.join(root,'store')
 after(()=>fs.rmSync(root,{recursive:true,force:true}))
-const cwd=path.join(root,'project'),candidate='fixture',files=['src/a.js','docs/record.md']
+const cwd=path.join(root,'project'),candidate='fixture'
 fs.mkdirSync(path.join(cwd,'src'),{recursive:true})
 const write=(d,f,s)=>fs.writeFileSync(path.join(d,f),s)
-write(cwd,'.env','fake')
-write(cwd,'src/.env.local','fake')
-write(cwd,files[0],'dirty')
-const prepare=()=>isolate({cwd,candidate,files},base)
+write(root,'.env','synthetic')
+write(cwd,'.env','synthetic')
+write(cwd,'src/.env.local','synthetic')
+write(cwd,'src/a.js','dirty')
 const job=(dir,cmd)=>plan({level:'L1',mode:'low',tasks:[{id:'x',cwd:dir,model:'hy4.1-flash',role:'implement',prompt:'test',commands:[cmd]}]},base)
-test('dotenv direct blocked, isolated tracked and new file sync',()=>{
- assert.throws(()=>job(cwd,'pnpm test:unit'),/dotenv/)
- const copy=prepare(),{id,manifest}=copy
- assert.deepEqual(fs.readdirSync(path.join(copy.cwd,'src')),['a.js'])
- assert.equal(fs.existsSync(path.join(copy.cwd,'.env')),false)
- write(copy.cwd,files[0],'fixed')
- write(copy.cwd,files[1],'facts')
- const req={id,manifest,files,candidate},preview=sync(req,base,true)
- assert.equal(preview.changes.length,2)
- assert.throws(()=>sync(req,base,false))
- assert.throws(()=>sync({...req,manifest:'bad'},base,true))
- assert.throws(()=>sync({...req,files:['other']},base,true))
- assert.deepEqual(sync({...req,approved:preview.approved},base,false).applied,files)
- assert.equal(fs.readFileSync(path.join(cwd,files[0]),'utf8'),'fixed')
- assert.equal(fs.statSync(path.join(cwd,'.env')).size,4)
+test('original project, ambient config and uncommitted work coexist',()=>{
+ const j=job(cwd,'pnpm test:unit').jobs[0]
+ assert.equal(j.cwd,fs.realpathSync(cwd))
+ assert.equal(fs.existsSync(base),false)
+ assert.equal(fs.readFileSync(path.join(cwd,'src/a.js'),'utf8'),'dirty')
+ const args=cliArgs(j)
+ assert.ok(args.includes('--disallowedTools'))
+ for(const tool of ['Read','Edit','Write'])assert.ok(args.includes(tool+'(**/.env*)'))
+ for(const cmd of ['pnpm test .env','git diff src/.env.local'])assert.throws(()=>job(cwd,cmd))
 })
-test('never overwrite conflicting changes or accept stale preview',()=>{
- const copy=prepare(),{id,manifest}=copy,req={id,manifest,files,candidate}
- write(copy.cwd,files[0],'next')
- const {approved}=sync(req,base,true)
- write(copy.cwd,files[0],'different')
- assert.throws(()=>sync({...req,approved},base,false),/preview/)
- write(cwd,files[1],'user')
- assert.throws(()=>sync(req,base,true),/conflict/)
- assert.equal(fs.readFileSync(path.join(cwd,files[0]),'utf8'),'fixed')
+test('two jobs use the original checkout and its dependencies without staging a tree',async()=>{
+ const dir=fs.mkdtempSync(path.join(root,'same-'))
+ fs.mkdirSync(path.join(dir,'node_modules'))
+ write(dir,'node_modules/fixture.txt','installed')
+ write(dir,'.env','synthetic')
+ write(dir,'note.md','user')
+ const mock=path.join(root,'worker.cjs')
+ fs.writeFileSync(mock,`
+   const fs=require('node:fs'), assert=require('node:assert/strict')
+   const step=process.argv[process.argv.indexOf('-p')+1].endsWith('first')?'first':'second'
+   assert.equal(fs.readFileSync('node_modules/fixture.txt','utf8'),'installed')
+   assert.equal(fs.readFileSync('note.md','utf8'),step==='first'?'user':'user:first')
+   fs.appendFileSync('note.md',':'+step)
+   console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,model:'hy4.1-flash',session_id:step,
+     usage:{input_tokens:100,cache_read_input_tokens:0,output_tokens:5},
+     result:{status:'done',candidate:'fixture',changes:['note.md'],checks:[{cmd:'verify note',exit:0}],
+       repairs:0,risks:[],ac:{order:'pass'},evidence:'fixture',decision:null}}))
+ `)
+ const tasks=['first','second'].map(id=>({id,cwd:dir,prompt:id,role:'docs'}))
+ const result=await run({level:'L2',mode:'low',tasks},base,[process.execPath,mock])
+ assert.equal(result.state,'received')
+ assert.ok(result.tasks.every(j=>j.cwd===fs.realpathSync(dir)))
+ assert.equal(fs.readFileSync(path.join(dir,'note.md'),'utf8'),'user:first:second')
+ assert.equal(fs.readFileSync(path.join(dir,'.env'),'utf8'),'synthetic')
+ assert.ok(!fs.readdirSync(base,{recursive:true}).some(f=>['note.md','fixture.txt','.env','manifest.json'].includes(path.basename(f))))
 })
-test('reject unsafe names, traversal, hard links and directory redirects',()=>{
- fs.linkSync(path.join(cwd,files[0]),path.join(cwd,'alias'))
- fs.symlinkSync(path.join(cwd,'docs'),path.join(cwd,'redirect'),'junction')
- for(const f of ['alias','redirect/record.md','src/.ENV.local','.env','../x','c:/x','a:b','a\\b','.git/config','secret.pem','.npmrc'])
-   assert.throws(()=>isolate({cwd,candidate,files:[f]},base),/unsafe/)
+test('retired copy commands reject before opening the plan',()=>{
+ for(const cmd of ['isolate','sync-plan','sync']){
+   const p=spawnSync(process.execPath,[fileURLToPath(new URL('./dispatch.mjs',import.meta.url)),cmd,'missing.json'],{cwd,encoding:'utf8'})
+   assert.equal(p.status,2)
+   assert.match(p.stderr,/usage:/)
+ }
+})
+test('scoped edits reject hard links, directory redirects and private names',()=>{
+ const dir=fs.realpathSync(fs.mkdtempSync(path.join(root,'edits-')))
+ write(dir,'a.js','dirty')
+ fs.linkSync(path.join(dir,'a.js'),path.join(dir,'alias.js'))
+ fs.symlinkSync(cwd,path.join(dir,'redirect'),'junction')
+ for(const file of ['alias.js','redirect/src/a.js','src/.ENV.local','.env','../x.md','c:/x','a:b','a\\b','.git/config','secret.pem','.npmrc'])
+   assert.throws(()=>scoped({cwd:dir,candidate,edits:[{file,from:'dirty',to:'fixed'}]},true),/unsafe|unsupported/)
 })
 const clean=path.join(root,'clean')
 fs.mkdirSync(clean)

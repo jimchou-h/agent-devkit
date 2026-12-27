@@ -79,6 +79,6 @@ export function watch(file,job,save){
     }
     try{save({...state,observed:[...seen]})}catch{seen.add('monitor_write_failed')}
   }
-  const timer=setInterval(sample,5000)
+  const timer=job.compact?undefined:setInterval(sample,5000)
   return ()=>{clearInterval(timer);sample(true)}
 }

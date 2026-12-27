@@ -27,7 +27,25 @@ export function continuation(old,job,limits){
     throw Error('reviewer change requires a fresh independent review')
   const spent=old.spent||delta(old.usage)||{}
   const alerts=assess(old.usage,spent.ms??old.ms,limits,spent)
+  // 仅耗时偏长不应让普通执行者重读上下文，硬超时仍由派工入口拦截。
+  if(!reviewer&&!old.extended&&!job.finish&&job.extend===undefined&&job.extensionApproval===undefined&&job.handoff===undefined&&
+     alerts.every(x=>x==='elapsed')&&old.alerts?.every(x=>x==='elapsed'))
+    return {session:old.session,previous:old.usage,spent}
   if(old.alerts?.length||old.extended)alerts.push('prior_review_required')
+  // 同任务仅一次小幅超额收尾，沿用短延锁，保留累计用量和硬限制。
+  if(job.finish!==undefined){
+    const metrics={uncached:limits.uncached,output:limits.output,ms:limits.minutes*60000}
+    const known=Object.entries(metrics).every(([k,n])=>Number.isSafeInteger(spent[k])&&spent[k]>=0&&spent[k]<=n*1.25)
+    const ticketOK=['uncached','output'].every(k=>!old.ticketPrior||
+      old.ticketPrior[k]+old.delta?.[k]<=limits[k]*1.25)
+    if(job.finish!==true||reviewer||job.handoff!==undefined||job.extend!==undefined||job.extensionApproval!==undefined||
+       !old.summary?.candidate||old.extended||!known||!ticketOK||!alerts.some(a=>['uncached','output','elapsed'].includes(a))||
+       old.alerts?.some(a=>!['uncached','output','elapsed','ticket_uncached','ticket_output'].includes(a))||
+       alerts.includes('usage_unknown')||alerts.includes('session_input'))
+      throw Error('finish requires a measured minor overrun on the same task')
+    return {session:old.session,previous:old.usage,spent,extension:true,finish:true,
+      context:'只收尾原授权范围内最后一项，完成或遇阻即停。'}
+  }
   const handoff=job.handoff
   if(handoff!==undefined&&(!handoff||typeof handoff!=='string'||handoff.length>1200))throw Error('invalid handoff')
   if(job.extend!==undefined||job.extensionApproval!==undefined){

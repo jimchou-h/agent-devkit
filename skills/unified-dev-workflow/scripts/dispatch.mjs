@@ -2,7 +2,7 @@ import {watch,decode,observe,handoff} from './progress.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { envFor, redact, checkCommand } from './guard.mjs'
-import { isolate, sync, scoped } from './isolate.mjs'
+import { scoped } from './scoped-edit.mjs'
 import { ensure,probe } from './preflight.mjs'
 import { readiness } from './readiness.mjs'
 import { local } from './local.mjs'
@@ -34,6 +34,19 @@ function dirOf(base, run) {
   check(typeof run === 'string' && /^[0-9a-f-]{36}$/.test(run), 'bad run id')
   return path.join(base, run)
 }
+// 精简终端输出，不裁掉验收证据。完整状态由 status 按 run 回读。
+function hasSession(task){
+  return ['received','attention'].includes(task.state)&&task.outcome!=='timeout'&&
+    !task.reason?.startsWith('timeout')&&validId(task.session)&&str(task.model)&&matches(task.actual,task.model)
+}
+export function brief({run,state,tasks}){
+  return {run,state,tasks:tasks.map(task=>{
+    const {id,role,actual,state,outcome,reason,exit,ms,delta,alerts,summary}=task
+    // 计划只引用运行记录。真实会话 ID 留在 status，执行时仍逐项核验。
+    const resume=hasSession(task)?run:undefined
+    return {id,role,actual,resume,state,outcome,reason,exit,ms,delta,alerts,summary}
+  })}
+}
 export function status(run, base=root) {
   const dir = dirOf(base,run)
   const meta = read(path.join(dir,'run.json'))
@@ -53,9 +66,9 @@ export function plan(input, base=root) {
   check(['low','hybrid','ds'].includes(mode) && ['L1','L2','L3'].includes(level),'unsupported mode or level')
   check(typeof serial==='boolean' && Number.isSafeInteger(timeoutMs) && timeoutMs>0 && timeoutMs<=86400000,'invalid timing')
   check(Array.isArray(tasks) && tasks.length && (level!=='L1'||tasks.length===1),'invalid batch')
-  const ids=new Set(), dirs=[],sessions=new Set()
+  const ids=new Set(), sessions=new Set()
   const jobs=tasks.map(t=>{
-    fields(t,'id cwd role prompt complex model commands resume ticket budget handoff extend extensionApproval sameReviewer needs dependsOn resources')
+    fields(t,'id cwd role prompt complex model commands resume ticket budget handoff finish extend extensionApproval sameReviewer needs dependsOn resources')
     const {id,role,complex=false,commands=[]}=t
     check(str(id)&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,55}$/.test(id)&&!['run','con','prn','aux','nul'].includes(id.toLowerCase())&&!ids.has(id.toLowerCase()),'bad or duplicate task id')
     ids.add(id.toLowerCase())
@@ -73,8 +86,7 @@ export function plan(input, base=root) {
     check(path.isAbsolute(t.cwd),'absolute cwd required')
     const cwd=fs.realpathSync(t.cwd)
     check(fs.statSync(cwd).isDirectory(),'invalid cwd')
-    check(serial||tasks.some(t=>t.dependsOn!==undefined)||dirs.every(d=>!overlaps(d,cwd)),'overlapping workspaces require serial')
-    dirs.push(cwd)
+    // 原目录由 graph 按路径、资源和依赖自动串行，执行时仍持有目录锁。
     check(Array.isArray(commands)&&commands.every(str),'only concrete approved commands')
     check(!review||!commands.length,'review sessions are read-only')
     commands.forEach(checkCommand)
@@ -86,6 +98,7 @@ export function plan(input, base=root) {
       check(t.handoff===undefined,fresh)
       check(t.resume===undefined?t.sameReviewer===undefined:t.sameReviewer===true,fresh)
     }else check(t.sameReviewer===undefined,'sameReviewer is for independent reviewers only')
+    if(t.finish!==undefined)check(t.finish===true&&t.resume!==undefined&&t.budget===undefined,'finish requires resume and unchanged budget')
     let limits
     let link={}
     check((t.handoff===undefined&&t.extend===undefined&&t.extensionApproval===undefined)||t.resume!==undefined,'resume run required')
@@ -95,10 +108,14 @@ export function plan(input, base=root) {
       check(fs.existsSync(file),recovery)
       const old=read(file)
       check(!['queued','running'].includes(old.state),'still in progress: check status, do not retry')
-      check(old.outcome!=='timeout' && !old.reason?.startsWith('timeout') && validId(old.session),recovery)
+      check(hasSession(old),recovery)
       const session=old.session
-      check((old.ticket??id)===ticket&&old.id===id&&old.cwd===cwd&&old.role===role&&old.level===level&&old.model===model&&matches(old.actual,model)&&
-        ['received','attention'].includes(old.state)&&validId(session)&&!sessions.has(session),'incompatible or duplicate resume')
+      check((old.ticket??id)===ticket&&old.id===id&&old.cwd===cwd&&old.role===role&&old.level===level&&old.model===model&&
+        !sessions.has(session),'incompatible or duplicate resume')
+      if(t.finish)check(old.budget&&old.delta&&old.ticketPrior&&!old.ticketHistory&&
+        ['completed','completed_with_notes','partial'].includes(old.outcome)&&
+        commands.every(c=>old.commandHashes?.includes(createHash('sha256').update(c).digest('hex'))),
+        'finish requires verified usage, candidate and original commands')
       if(typeof t.handoff==='string'){
         check(redact(t.handoff)===t.handoff,'sensitive handoff')
         if(t.handoff.trimStart().startsWith('{')){
@@ -113,7 +130,8 @@ export function plan(input, base=root) {
       if(fs.existsSync(extensionFile(base,session)))old.extended=true
       link=continuation(old,t,limits)
     }else limits=profile(role,strong,t.budget)
-    return {id,ticket,role,cwd,model,dependsOn:t.dependsOn??[],resources:t.resources??[],needs:t.needs,...link,limits,commands,write:['implement','docs'].includes(role),prompt:(link.context||'')+t.prompt}
+    const compact=level!=='L3'&&!complex&&['implement','docs'].includes(role)
+    return {id,ticket,role,cwd,model,compact,dependsOn:t.dependsOn??[],resources:t.resources??[],needs:t.needs,...link,limits,commands,write:['implement','docs'].includes(role),prompt:(link.context||'')+t.prompt}
   })
   return {mode,level,timeoutMs,parallel:serial?1:2,waves:graph(jobs,serial),jobs}
 }
@@ -122,12 +140,19 @@ export function cliArgs(job) {
   const tools=['Read','Glob','Grep',...(job.write?['Edit','Write']:[])]
   const allow=[...tools,...job.commands.map(c=>'Bash('+c+')')]
   if(job.commands.length) tools.push('Bash')
-  const instructions='仅按必要路径定位，限制搜索与命令输出，禁止反复拉取全日志。软预算 '+JSON.stringify(job.limits)+'，接近预算时保留候选、证据和未完成项，避免无效重试。'+'你是 UW 受派执行者，禁止递归派工。仅按授权和任务范围执行，禁止泄露敏感内容。'+
+  // 文件规则是额外防线，不能限制获准项目脚本自行加载环境。
+  const deny=tools.filter(tool=>['Read','Edit','Write','Grep'].includes(tool))
+    .flatMap(tool=>['.env*','**/.env*'].map(pattern=>tool+'('+pattern+')'))
+  const receipt=job.compact
+    ? '仅报 status、changes(路径数组)、checks(数组，含 cmd/exit，测试加 pass/fail/skip)、risks(数组，仅已核实历史警告可用 {baseline:证据位置,note:说明})、decision(无则 null)。需交接或未完成补 candidate 和 evidence。'
+    : '字段 candidate、status、ac（逐项结论对象，已通过写“通过”）、changes（路径数组）、checks（数组，每项 cmd、exit、pass、fail、skip）、repairs（次数）、risks（数组）、evidence（证据位置或可复核实测）、decision（无待决策填 null）。'
+  const instructions='原目录操作，保留未提交修改，冲突暂停。禁止读取、搜索、输出或改动真实凭证；禁止沿链接越界，仅按必要路径定位，限制搜索与命令输出，禁止反复拉取全日志。软预算 '+JSON.stringify(job.limits)+'，接近预算时保留候选、证据和未完成项，避免无效重试。'+'你是 UW 受派执行者，禁止递归派工。仅按授权和任务范围执行，禁止泄露敏感内容。'+
     (job.write?'同一范围内完成自测、诊断、修复、复验及获准的文档和证据更新。同因两轮未解停止并上报。':'只核对分配的范围，不修改实现。')+
-    '缺权限或缺证列未验。仅返回脱敏 JSON 对象，最多 1800 字符。status 用 done、blocked 或 partial。字段 candidate、status、ac（逐项结论对象，已通过写“通过”）、changes（路径数组）、checks（数组，每项 cmd、exit、pass、fail、skip）、repairs（次数）、risks（数组）、evidence（证据位置或可复核实测）、decision（无待决策填 null）。不得附原始日志。任务如下。\n'
+    (job.role==='design'?'纯只读设计评审用 checks:[]，evidence 写核对位置，发现的问题列入 risks，勿虚构命令。':'')+
+    '缺权限或缺证列未验。仅返回脱敏 JSON，最多 1800 字符。status 用 done、blocked 或 partial。'+receipt+'不得附原始日志。任务如下。\n'
   return [...(job.session?['--resume',job.session]:[]),'-p',instructions+job.prompt,'--model',job.model,
     '--strict-mcp-config','--output-format','stream-json','--permission-mode','dontAsk',
-    '--tools',tools.join(','),'--allowedTools',...allow]
+    '--tools',tools.join(','),'--allowedTools',...allow,'--disallowedTools',...deny]
 }
 
 function findCLI(){
@@ -136,6 +161,28 @@ function findCLI(){
   check(fs.existsSync(entry),'CodeBuddy npm entry not found beside Node')
   return [process.execPath,entry]
 }
+// 仅文档的同一条已授权规格校验允许修复后复验。历史尝试保留在原回执。
+function verified(job,v){
+  if(v.ac&&Object.values(v.ac).some(x=>x!=='通过'&&x!=='pass'))return false
+  if(job.role==='design'&&v.changes.length)return false
+  if(!v.checks.length)return job.role==='design'
+  const passed=new Set()
+  for(let i=v.checks.length-1;i>=0;i--){
+    const c=v.checks[i]
+    if(!str(c?.cmd)||c.skip!==undefined&&c.skip!==0)return false
+    if(c.exit!==0||c.fail!==undefined&&c.fail!==0){
+      if(job.role==='docs' && v.repairs>0 && v.ac!==undefined && Number.isInteger(c.exit) && c.exit>0 &&
+         /^openspec validate [\w-]+ --strict$/.test(c.cmd) &&
+         job.commands?.includes(c.cmd) && passed.has(c.cmd))continue
+      return false
+    }
+    if(/(?:^|\s)(?:--test|test|vitest|jest|pytest)(?:$|[:\s])/i.test(c.cmd) &&
+       (!Number.isSafeInteger(c.pass)||c.pass<1||c.fail!==0||c.skip!==0))return false
+    passed.add(c.cmd)
+  }
+  return true
+}
+
 export function collect(raw,job,code) {
   const list=Array.isArray(raw)?raw:[raw], last=list.at(-1)
   const current=list.slice(Math.max(0,list.findLastIndex(x=>x?.role==='user')))
@@ -151,18 +198,21 @@ export function collect(raw,job,code) {
   try{
     const v=str(last.result)?JSON.parse(last.result.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,'')):last.result
     fields(v,'status candidate ac changes checks repairs risks evidence decision')
-    check(str(v.candidate)&&(str(v.evidence)||(Array.isArray(v.evidence)&&v.evidence.length&&v.evidence.every(str)))&&object(v.ac)&&Object.keys(v.ac).length&&
-      Array.isArray(v.checks)&&Array.isArray(v.changes)&&Array.isArray(v.risks)&&Number.isInteger(v.repairs)&&v.repairs>=0&&
+    const short=job.compact&&v.ac===undefined
+    const evidence=str(v.evidence)||(Array.isArray(v.evidence)&&v.evidence.length&&v.evidence.every(str))
+    check(Array.isArray(v.checks)&&Array.isArray(v.changes)&&v.changes.every(str)&&Array.isArray(v.risks)&&
       ['done','blocked','partial'].includes(v.status),'bad receipt')
+    if(short){
+      check(v.repairs===undefined&&(v.decision===null||str(v.decision))&&v.checks.every(c=>job.commands.includes(c?.cmd))&&
+        (v.candidate===undefined||str(v.candidate))&&(v.evidence===undefined||evidence),'bad short receipt')
+    }else check(str(v.candidate)&&evidence&&object(v.ac)&&Object.keys(v.ac).length&&
+      Number.isInteger(v.repairs)&&v.repairs>=0,'bad receipt')
     out.summary=JSON.parse(JSON.stringify(v,(key,value)=>typeof value==='string'?redact(value):value))
     if(!actual) out.reason='model unverified'
     else if(v.status!=='done') out.reason=v.status
     else if(v.decision) out.reason='needs_decision'
-    else if(!v.checks.length||v.checks.some(c=>!str(c?.cmd)||c.exit!==0||[c.fail,c.skip].some(n=>n!==undefined&&n!==0)||
-      (/(?:^|\s)(?:--test|test|vitest|jest|pytest)(?:$|[:\s])/i.test(c.cmd)&&
-      (!Number.isSafeInteger(c.pass)||c.pass<1||c.fail!==0||c.skip!==0)))||
-      Object.values(v.ac).some(x=>x!=='通过'&&x!=='pass')) out.reason='incomplete checks'
-    else if(v.risks.length) out.reason='notes require classification'
+    else if(!verified(job,v)) out.reason='incomplete checks'
+    else if(v.risks.length&&!(short&&v.risks.every(r=>object(r)&&str(r.baseline)&&str(r.note)&&Object.keys(r).length===2))) out.reason='notes require classification'
     return out
   }catch{return {...out,reason:'missing or invalid structured receipt'}}
 }
@@ -248,22 +298,27 @@ export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
         s.spent={unknown:!!j.spent?.unknown,ms:(j.spent?.ms||0)+s.ms}
         for(const key of ['uncached','output'])s.spent[key]=(j.spent?.[key]||0)+(s.delta?.[key]||0)
         s.budget=j.limits
+        s.commandHashes=j.commands.map(c=>createHash('sha256').update(c).digest('hex'))
         try{
           const group=report(base,s.ticket).find(g=>g.cwd===s.cwd&&g.ticket===s.ticket)
-          if(group){s.ticketPrior={uncached:group.uncached,output:group.output}}
+          if(group){
+            s.ticketPrior={uncached:group.uncached,output:group.output}
+            // 当前任务还没持久化终态，只检查其他尝试的缺测。
+            if(group.attempts.some(a=>!a.usage&&(a.run!==run||a.id!==s.id)))s.ticketHistory='unknown'
+          }
         }catch{s.ticketHistory='unknown'}
         s.alerts=assess(s.usage,s.spent.ms,j.limits,s.spent)
         for(const k of ['uncached','output'])if(s.ticketPrior&&s.ticketPrior[k]+(s.delta?.[k]||0)>=s.budget[k])s.alerts.push('ticket_'+k)
         if(s.ticketHistory==='unknown')s.alerts.push('history_unknown')
         if(!s.delta&&!s.alerts.includes('usage_unknown'))s.alerts.push('usage_unknown')
         if(j.rotation)s.rotated=true
-        if(j.extension){s.extended=true;s.extensionApproval=j.extensionApproval}
+        if(j.extension){s.extended=true;s.extensionApproval=j.extensionApproval;if(j.finish)s.finish=true}
         if(!s.delta)s.spent.unknown=true
         s.outcome=outcome(s)
         s.state=s.reason?'attention':'received'
         if(JSON.stringify(s.summary||{}).length>1800){
           save(path.join(dir,s.id+'.receipt.json'),s.summary)
-          s.summary={status:s.summary.status,candidate:s.summary.candidate.slice(0,120),detail:s.id+'.receipt.json',checks:s.summary.checks.length,risks:s.summary.risks.length,repairs:s.summary.repairs}
+          s.summary={status:s.summary.status,candidate:s.summary.candidate?.slice(0,120),detail:s.id+'.receipt.json',checks:s.summary.checks.length,risks:s.summary.risks.length,repairs:s.summary.repairs}
         }
         persist(s)
         for(const file of locks)fs.unlinkSync(file)
@@ -276,7 +331,7 @@ export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   const [action,arg,...extra]=process.argv.slice(2)
   try{
-    check(arg&&!extra.length&&['schedule','observe','handoff','probe','ready','edit-plan','edit','isolate','sync-plan','sync','run','plan','status','report','local','local-plan'].includes(action),'usage: node dispatch.mjs plan|run|schedule|observe|handoff|probe|ready|edit-plan|edit|isolate|sync-plan|sync|local-plan|local <file.json> or status <run-id> or report <ticket|cwd|run>')
+    check(arg&&!extra.length&&['schedule','observe','handoff','probe','ready','edit-plan','edit','run','run-brief','plan','status','report','local','local-plan'].includes(action),'usage: node dispatch.mjs plan|run|run-brief|schedule|observe|handoff|probe|ready|edit-plan|edit|local-plan|local <file.json> or status <run-id> or report <ticket|cwd|run>')
     let result
     if(action==='schedule')result=schedule(read(arg))
     else if(action==='observe')result=observe(read(arg))
@@ -284,8 +339,6 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     else if(action==='probe')result=probe(read(arg))
     else if(action==='ready')result=readiness(read(arg),root)
     else if(action==='edit'||action==='edit-plan')result=scoped(read(arg),action==='edit-plan')
-    else if(action==='isolate')result=isolate(read(arg),root)
-    else if(action==='sync-plan'||action==='sync')result=sync(read(arg),root,action==='sync-plan')
     else if(action==='report') result=report(root,arg)
     else if(action==='local'||action==='local-plan')result=local(read(arg),root,action==='local-plan')
     else if(action==='status') result=status(arg)
@@ -293,7 +346,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
       const {jobs,...options}=plan(read(arg))
       result={...options,cli:findCLI(),jobs:jobs.map(({prompt,context,...j})=>j)}
     }else result=await run(read(arg),root,findCLI(),id=>console.error('UW run '+id))
-    console.log(JSON.stringify(result))
+    console.log(JSON.stringify(action==='run-brief'?brief(result):result))
     if(['attention','interrupted'].includes(result.state))process.exitCode=1
   }catch(e){console.error(e instanceof SyntaxError?'invalid JSON':e.message);process.exitCode=2}
 }

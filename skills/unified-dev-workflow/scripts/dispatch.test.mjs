@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { plan, run, status, cliArgs, collect } from './dispatch.mjs'
+import { plan, run, status, brief, cliArgs, collect } from './dispatch.mjs'
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'uw-test-'))
 after(()=>fs.rmSync(tmp,{recursive:true,force:true}))
 const dir=name=>{const d=path.join(tmp,name);fs.mkdirSync(d);return d}
@@ -72,14 +72,24 @@ test('combined output, read-only status and exact resume',async()=>{
  assert.deepEqual(status(r.run,base),r)
  assert.equal(r.tasks[0].usage.input_tokens,300)
  assert.ok(!JSON.stringify(r).includes('not returned'))
- const s=preset({},{resume:r.run,prompt:'delta'})
+ const {resume}=brief(r).tasks[0]
+ assert.equal(resume,r.run)
+ assert.equal(status(resume,base).tasks[0].session,'s1')
+ assert.throws(()=>first(preset({},{resume:'s1'})))
+ const s=preset({},{resume,prompt:'delta'})
  assert.equal(first(s).session,'s1')
  assert.equal((await runMock(s)).state,'received')
  for(const fields of [{role:'docs'},{cwd:other},{model:ds}])assert.throws(()=>first(preset({},{resume:r.run,...fields})))
 })
-test('serial prevents shared writes and parallel isolates workspaces',async()=>{
+test('brief never offers a resume reference for invalid or unfinished sessions',()=>{
+ for(const change of [{session:null},{state:'running'},{outcome:'timeout'},{actual:null},{actual:ds}]){
+   const item={id:'a',model:hy,actual:hy,session:'s1',state:'received',...change}
+   assert.equal(brief({run:'r',tasks:[item]}).tasks[0].resume,undefined)
+ }
+})
+test('overlapping jobs serialize automatically and independent directories can run together',async()=>{
  const s={...spec,tasks:[task,{...task,id:'second'}]}
- assert.throws(()=>plan(s))
+ assert.deepEqual(plan(s).waves,[[task.id],['second']])
  assert.equal(plan({...s,serial:true}).parallel,1)
  s.tasks[1].cwd=other
  const result=await runMock(s)
