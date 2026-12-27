@@ -112,7 +112,7 @@ $unified-dev-workflow 复制订单号后页面提示成功，但剪贴板是空�
 | --- | --- |
 | [规划、开发与验收](skills/unified-dev-workflow/SKILL.md) | `$unified-dev-workflow 给订单列表增加导出功能，先列验收条件。` |
 | [检查代码质量](skills/project-quality/SKILL.md) | `$project-quality 检查这次改动，把新增问题和历史问题分开。` |
-| [维护项目架构规则](skills/architecture-governance/SKILL.md) | `$architecture-governance init` 首次提炼并写入 AGENTS.md，架构变化后用 `sync` 更新。只读抽查用 `audit`，核对单次方案用 `check`。 |
+| [维护项目架构规则](skills/architecture-governance/SKILL.md) | `$architecture-governance init` 建立 ARCHITECTURE.md 和 AGENTS.md 导航，职责、依赖或不变量改变后用 `sync` 更新。只读抽查用 `audit`，核对单次方案用 `check`。 |
 | [审查与管理技术债](skills/project-architecture/SKILL.md) | `$project-architecture 只读审查本次变更，分开列出值得修的问题和可沉淀的规则。允许零发现。` |
 | [换会话继续工作](skills/project-memory/SKILL.md) | `$project-memory 记录本轮决策、验证结果和下一步。` |
 | [迁移 Web 应用](skills/web-code-move-gated/SKILL.md) | `$web-code-move-gated 只读核对旧工程和目标范例，先给出迁移范围。` |
@@ -128,10 +128,10 @@ $project-quality 只复核这次价格筛选的设计，检查列表和导出有
 $project-quality 扫描本次改动，并单独列出可读性和复用方面的问题。
 ```
 
-在目标项目里手动调用。已有等价规则时保持原样。UW 规划直接沿用项目规则，无需加载此技能。
+在目标项目里手动调用。架构文档收录 R1–R10、模块职责与依赖、架构不变量。已有等价内容原位保留，旧版 AGENTS.md 中的约束默认引用，迁移需明确指定。纯改名且无失效引用时无需同步。UW 按需查阅项目规则，无需加载此技能。
 
 ```text
-$architecture-governance init 提炼当前项目的长期架构约束，合并到 AGENTS.md。
+$architecture-governance init 建立项目架构文档并补充按需阅读入口。
 $architecture-governance sync 只更新报表模块迁移后失效的规则。
 $architecture-governance audit 抽查共享入口是否仍符合约定。
 $architecture-governance check 列表和导出准备分别判断截止日，是否符合现有约束？
