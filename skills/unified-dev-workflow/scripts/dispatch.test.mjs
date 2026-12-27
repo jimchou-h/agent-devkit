@@ -1,4 +1,5 @@
 import { test,after } from 'node:test'
+import {checkCommand} from './guard.mjs'
 import {report} from './cost.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -130,4 +131,47 @@ test('serial workspace holds further writes after missing receipt',async()=>{
  const r=await runMock({...spec,serial:true,tasks:[{...task,prompt:'empty'},{...task,id:'second'}]})
  assert.match(r.tasks[1].reason,/not started/)
  assert.equal(r.tasks[1].pid,undefined)
+})
+
+test('missing environment pauses just the affected branch, including shared resources',async()=>{
+ const missing={...task,needs:{paths:['missing-local-dependency']},resources:['db']}
+ const child=(id,extra={})=>({...task,id,cwd:dir(id),...extra})
+ const batch={...spec,tasks:[missing,child('independent'),child('dependent',{dependsOn:[task.id]}),
+    child('shared',{resources:['db']}),{...task,id:'same'}]}
+ assert.throws(()=>plan(batch,base),/environment/)
+ const result=await runMock(batch)
+ const [blocked,independent,...others]=brief(result).tasks
+ assert.equal(blocked.outcome,'blocked')
+ assert.equal(blocked.next,'resolve-environment')
+ assert.match(blocked.reason,/missing-local-dependency/)
+ assert.equal(independent.state,'received')
+ for(const t of others)assert.equal(t.outcome,'blocked')
+ assert.equal(result.tasks.filter(t=>t.pid).length,1)
+ assert.equal(result.state,'attention')
+})
+test('technical follow-up stays with supervisor and never changes the verdict',()=>{
+ for(const [reason,next] of [['missing or invalid structured receipt','verify-receipt'],
+    ['notes require classification','classify-risk'],['incomplete checks','verify-checks'],
+    ['permission denied','check-scope'],['needs_decision','review-decision'],
+    ['timeout: check processes','inspect-run']]){
+   const [item]=brief({run:'r',tasks:[{id:'t',state:'attention',reason}]}).tasks
+   assert.equal(item.next,next)
+   assert.equal(item.state,'attention')
+ }
+})
+test('valid extra repair count in a compact receipt preserves evidence and gates',()=>{
+ const j=first(preset({},{commands:['npm test']}))
+ const data={status:'done',changes:[],risks:[],decision:null,repairs:1,checks:summary.checks}
+ assert.equal(collect({...ok,result:data},j,0).reason,undefined)
+ for(const extra of [{repairs:-1},{checks:[]},{checks:[{...summary.checks[0],skip:1}]},{risks:['unclassified']},{decision:'expand'}])
+   assert.ok(collect({...ok,result:{...data,...extra}},j,0).reason)
+ assert.ok(collect({...ok,result:data},first(preset({level:'L3'},{role:'spec'})),0).reason)
+})
+test('reviewed npm and yarn named checks work without allowing lifecycle or shell commands',()=>{
+ for(const cmd of ['npm run test:unit','yarn run lint:src','npm run check:types'])
+   assert.doesNotThrow(()=>checkCommand(cmd))
+ const cmd='npm run test:unit'
+ assert.ok(cliArgs(first(preset({},{commands:[cmd]}))).includes('Bash('+cmd+')'))
+ for(const cmd of ['npm run deploy:prod','npm install','npm run lint:src && whoami','npm run test:unit --env-file .env','docker run postgres','yarn run test::unit'])
+   assert.throws(()=>checkCommand(cmd))
 })

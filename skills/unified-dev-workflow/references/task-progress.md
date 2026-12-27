@@ -2,6 +2,12 @@
 
 ## 回执与核证
 
+run-brief 的 attention 是主控待办，next 指出核查方向，不等于用户审批、自动重试或验收通过。先查已有证据，只把缺口传给责任人。
+
+- verify-receipt / verify-checks：核对终态、候选、原始结果和退出码，格式异常仅补摘要。缺测、失败、跳过或零匹配要补验，验收由原独立角色负责。
+- resolve-environment / check-scope：按已确认范围恢复依赖、选获准等效路径或隔离 CI。check-dependencies 先核前序与共享资源，再安排未运行项。inspect-run 核对进程、锁、会话及工作区，避免重复启动。
+- classify-risk / review-decision：主控区分历史备注、可自行解决的工程选择与真实阻塞。非阻塞结论记入原任务，继续剩余工作。已获准的技术修复和复验不打断用户，不得自行改变产品语义、验收口径或费用上限。
+
 普通 L1/L2 实施和文档任务只报 status、changes、checks、risks、decision。外派 checks 记录实际获准命令与退出码，测试加 pass、fail、skip。仅已核实的历史警告可列 {baseline:证据位置,note:说明}，仍需核对。缺证、跳过、风险未定或待决策必须上报。未完成或需交接补 candidate 和 evidence。原生可用短文本，自行处理不另写回执。
 
 复杂实施、L3、检查和独立评审使用完整回执，按组列 AC，续报只列变化。任务、角色、用量和运行标识引用本地记录。仅向主会话传摘要，按需核对详细证据。以下为完整示例。

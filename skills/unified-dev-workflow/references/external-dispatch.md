@@ -21,7 +21,7 @@
 
 1. 核实 CLI、账号、模型 ID、额度授权和允许发送的项目内容。Windows 用 `codebuddy.cmd --help` 核对。只交接必要的任务、AC、候选、路径、验证入口与权限，排除密钥、用户数据和无关上下文。外部处理或持久化不获准时不发送。混合模式外部不可用时可在已授权范围改走原生并说明。低额度和明确指定通道或模型时仅报告受阻项，禁止静默切换或用主会话顶替。
 2. 以用户当前项目为 cwd，按[原地开发与授权](#原地开发与授权)先核对初始差异、写入范围和命令影响。独立评审使用新会话，复核同一候选。
-3. 使用 [dispatch.mjs](../scripts/dispatch.mjs) 执行外部任务。实施、自测、诊断、获准的修复复验和相关文档尽量一次交接。只把已就绪、互不依赖的工作放进同一批次。暂停点、冻结基线、审批和独立验收必须分开。每批只启动一次脚本，等终态后处理摘要，不按工具或文件逐个派工。
+3. 使用 [dispatch.mjs](../scripts/dispatch.mjs) 执行外部任务。实施、自测、诊断、获准的修复复验和相关文档尽量一次交接。同一批次可声明 dependsOn，独立项可并行，前置产物在实际启动时核实。暂停点、冻结基线、审批和独立验收必须分开。每批只启动一次脚本，等终态后处理摘要，不按工具或文件逐个派工。
 
 ## 运行调度器
 
@@ -50,7 +50,7 @@ node $dispatch status $runId
 - 默认无命令权限。只有 implement、docs 能编辑，check 可执行获准的检查。commands 只填已批准的具体命令，禁止通配或任意解释器。脚本使用 dontAsk 和明确工具清单，禁止放宽权限。评审仅能读取，需实测时由独立验收者设计、控制场景并核实原始产物，交获准测试者或 CI 执行。无法满足独立实测要求则保留缺口。
 - 每批至多并发 2 项，重叠目录自动串行。不同批次也不得交叉写同一范围。只对独立任务并行，有依赖时用[执行清单](execution.md)声明 dependsOn 分波执行。单项默认超时 1 小时，按预算可设 timeoutMs。超时核实残留进程与工作区，不自动重试。宿主有等待上限时，在一次工具调用内对同一进程句柄循环阻塞等待，直到退出或批准的截止点，仅转交最终摘要。宿主强制唤醒时沿用句柄，不重启进程。
 - 续办按[恢复顺序](#恢复顺序)核实后，直接沿用任务回执的 resume（原 run ID）。调度器从本地记录取 session_id 传给 CLI。
-- 状态与原始输出在用户目录 .uw-dispatch/<run-id>/ 下，仅限本地受信访问，禁止提交。status 不启动模型。received 仅表示收到回执，仍须逐项核证。attention 或 interrupted 先查原因，核对证据和未完成项。中断遗留锁须先确认原进程及子进程都已结束，核对锁内 run ID 后才能清理。实测模型未知、拒绝、超时、缺证不得静默报通过。
+- 状态与原始输出在用户目录 .uw-dispatch/<run-id>/ 下，仅限本地受信访问，禁止提交。status 不启动模型。received 仅表示收到回执，仍须逐项核证。attention 由主控按[回执与核证](task-progress.md#回执与核证)处理简报的 next，interrupted 先核现场。中断遗留锁须先确认原进程及子进程都已结束，核对锁内 run ID 后才能清理。实测模型未知、拒绝、超时、缺证不得静默报通过。
 - 每项 ms 为墙钟耗时，usage 为 CLI 原始报告，缺失留空。并行耗时不直接相加当总耗时，续接时核对累计口径。缓存属于输入，勿重复计算。原始日志可能含敏感内容，回执先脱敏。任务数和耗时仅作优化参考，不缩减门禁。
 
 ## 回收与继续
@@ -91,6 +91,15 @@ node $dispatch status $runId
    上下文过长、反复失败或剩余较多，核实候选后用 resume 定位记录，附 handoff（最多 1200 字符，保留 AC、路径、证据和失败轮次），新会话只接剩余任务。无候选先补证。验收者按第 1 步处理，不传交接。缺测先核实，不猜额度。
 
 
+## 本地验证边界
+
+本地验证获准后由主控通过宿主工具完成必要准备和收尾，四种模式共用。下列操作属于测试范围，遵守项目限制和宿主审批。无需为工具语法、临时端口或容器名重新询问用户。不能核实隔离时先找已获准的替代环境，必检仍缺则保留阻塞。
+
+- **依赖与命令**　复用已有依赖，缺失时按现有锁文件与项目指定版本恢复，优先离线缓存。先核对脚本、钩子和写入范围，避免覆盖个人修改；联网仅用已授权来源。新增依赖、改锁、全局安装或运行未审钩子另核范围。命名检查优先走 local，脚本不支持的已审项目命令可由主控通过获准宿主直接运行，核实实际范围、退出码和测试统计。权限拒绝不换壳绕过。
+- **服务、数据库与浏览器**　先查可用端口，使用回环地址和合成数据，记录本次进程标识与就绪结果。确认连接目标是本次独立测试库后才初始化或迁移。浏览器对照原 AC 取证。不占用或停止用户服务，不重置已有数据库。
+- **临时容器**　例如 PG，用可信的已有本地镜像，核实本机 Docker 上下文，固定镜像 ID，禁拉取，使用本次唯一标签、自动移除与临时存储。端口仅绑定回环随机端口或使用独立内部网络。仅注入测试配置，不接入宿主目录、已有卷、宿主网络、Docker 套接字、特权或真实凭据。记录容器 ID，检查就绪和映射再运行验证。
+- **结束与恢复**　成功、失败、取消均走清理。中断后先核对归属，只按已记录且仍匹配的标识停止本次创建的进程和容器，验证已退出，报告残留。禁止按端口、模糊名称或全局清理。仅当范围已核准时操作既有测试环境，生产、持久化或有损操作不得从普通测试授权推定。
+
 ## 本地验证
 
 四种模式均可用确定性脚本执行已有授权的项目命令，不启动模型。主会话负责调度，原执行者分析失败摘要。使用受信工作区外的私有 JSON 文件，绑定实际候选，不能执行模型或仓库自行提供的未审命令。
@@ -112,11 +121,11 @@ node $dispatch status $runId
 
 ### pnpm 和 Docker 检查
 
-- 已审脚本可用 `pnpm test:unit`、`pnpm run lint:src` 等。仅 test、vitest、lint、typecheck、build、check 后支持冒号分段。先核实脚本和生命周期钩子。测试必须标 test，本地脚本自动生成 checks.md 与 summary.json，仅记录事实。
-- Docker 只走 local-plan / local。须事先获准使用具体本地测试目标及命令，逐条原样列入 approvedDocker。先核实实际容器、用户、挂载、环境、网络和代码版本。禁止生产容器、敏感环境及宿主高权限挂载。容器内已有环境不会由宿主过滤器清除。不能证明隔离与候选一致时不运行。
+- 已审脚本可用 `pnpm test:unit`、`npm run test:unit`、`yarn run lint:src` 等。仅 test、vitest、lint、typecheck、build、check 后支持冒号分段。先核实脚本和生命周期钩子。测试必须标 test，本地脚本自动生成 checks.md 与 summary.json，仅记录事实。
+- 容器启停按上方本地验证边界由主控经宿主管理。调度器内 Docker 检查仍走 local-plan / local，主控从已批准的范围核实目标和命令，逐条原样列入 approvedDocker。先核实实际容器、用户、挂载、环境、网络和代码版本。禁止生产容器、敏感环境及宿主高权限挂载。容器内已有环境不会由宿主过滤器清除。不能证明隔离与候选一致时不运行。
 
 ```json
 {"cwd":"D:/work/import","candidate":"build-42","approvedDocker":["docker exec uw-test pnpm test:unit"],"checks":[{"kind":"test","cmd":"docker exec uw-test pnpm test:unit"}]}
 ```
 
-- 仅支持 docker ps、docker exec 容器 测试命令，以及 `docker compose -p uwtest -f compose.test.yml ps` 或 `docker compose -p uwtest -f compose.test.yml exec -T app pnpm test:unit`。ps 标 inspect。测试命令限 pnpm test 或 vitest 系列、npm test、yarn test、node --test。Compose 另填 composeSha256 为已审根目录 Compose 文件的 SHA-256 小写十六进制，禁用默认 dotenv。先人工核清文件引用，禁止 env_file、外部 include、凭据或其他不安全配置。无通用 shell、启动销毁、提权、挂载和环境注入权限。需其他命令时走原有获准执行者或隔离 CI，缺证保留阻塞。
+- 调度器仅支持 docker ps、docker exec 容器 测试命令，以及 `docker compose -p uwtest -f compose.test.yml ps` 或 `docker compose -p uwtest -f compose.test.yml exec -T app pnpm test:unit`。ps 标 inspect。测试命令限 pnpm test 或 vitest 系列、npm test、yarn test、node --test。Compose 另填 composeSha256 为已审根目录 Compose 文件的 SHA-256 小写十六进制，禁用默认 dotenv。先由主控核清文件引用，禁止 env_file、外部 include、凭据或其他不安全配置。调度器不开放通用 shell、启动销毁、提权、挂载或注入权限。其他命令走获准宿主或隔离 CI，缺证保留阻塞。

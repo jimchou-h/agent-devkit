@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { envFor, redact, checkCommand } from './guard.mjs'
 import { scoped } from './scoped-edit.mjs'
-import { ensure,probe } from './preflight.mjs'
+import { ensure,environment,probe } from './preflight.mjs'
 import { readiness } from './readiness.mjs'
 import { local } from './local.mjs'
 import { report, delta } from './cost.mjs'
@@ -39,12 +39,26 @@ function hasSession(task){
   return ['received','attention'].includes(task.state)&&task.outcome!=='timeout'&&
     !task.reason?.startsWith('timeout')&&validId(task.session)&&str(task.model)&&matches(task.actual,task.model)
 }
+// attention 交给主控分流。提示不改变证据结论或续接权限。
+function followUp({state,reason}){
+  if(state!=='attention')return
+  if(reason?.startsWith('environment:'))return 'resolve-environment'
+  if(reason?.startsWith('not started:'))return 'check-dependencies'
+  switch(reason){
+    case 'missing or invalid structured receipt': return 'verify-receipt'
+    case 'notes require classification': return 'classify-risk'
+    case 'incomplete checks': case 'partial': return 'verify-checks'
+    case 'permission denied': case 'blocked': return 'check-scope'
+    case 'needs_decision': return 'review-decision'
+    default: return 'inspect-run'
+  }
+}
 export function brief({run,state,tasks}){
   return {run,state,tasks:tasks.map(task=>{
     const {id,role,actual,state,outcome,reason,exit,ms,delta,alerts,summary}=task
     // 计划只引用运行记录。真实会话 ID 留在 status，执行时仍逐项核验。
     const resume=hasSession(task)?run:undefined
-    return {id,role,actual,resume,state,outcome,reason,exit,ms,delta,alerts,summary}
+    return {id,role,actual,resume,state,outcome,reason,next:followUp(task),exit,ms,delta,alerts,summary}
   })}
 }
 export function status(run, base=root) {
@@ -61,6 +75,11 @@ export function status(run, base=root) {
 // Only external work enters this executable. Native roles stay with the host.
 import {schedule,graph,overlaps} from './schedule.mjs'
 export function plan(input, base=root) {
+  return prepare(input,base,ensure)
+}
+
+// 预览要求全批就绪。执行先校验输入，实际缺项在每项启动前重查，允许前序生成依赖。
+function prepare(input,base,precheck) {
   fields(input,'mode level serial timeoutMs tasks')
   const {mode,level,serial=false,timeoutMs=3600000,tasks}=input
   check(['low','hybrid','ds'].includes(mode) && ['L1','L2','L3'].includes(level),'unsupported mode or level')
@@ -90,7 +109,7 @@ export function plan(input, base=root) {
     check(Array.isArray(commands)&&commands.every(str),'only concrete approved commands')
     check(!review||!commands.length,'review sessions are read-only')
     commands.forEach(checkCommand)
-    ensure(cwd,t.needs,commands)
+    precheck(cwd,t.needs,commands)
     const ticket=t.ticket??id
     check(validId(ticket),'bad ticket')
     const fresh='fresh independent review required: omit resume, extend, handoff and sameReviewer'
@@ -147,7 +166,7 @@ export function cliArgs(job) {
     ? '仅报 status、changes(路径数组)、checks(数组，含 cmd/exit，测试加 pass/fail/skip)、risks(数组，仅已核实历史警告可用 {baseline:证据位置,note:说明})、decision(无则 null)。需交接或未完成补 candidate 和 evidence。'
     : '字段 candidate、status、ac（逐项结论对象，已通过写“通过”）、changes（路径数组）、checks（数组，每项 cmd、exit、pass、fail、skip）、repairs（次数）、risks（数组）、evidence（证据位置或可复核实测）、decision（无待决策填 null）。'
   const instructions='原目录操作，保留未提交修改，冲突暂停。禁止读取、搜索、输出或改动真实凭证；禁止沿链接越界，仅按必要路径定位，限制搜索与命令输出，禁止反复拉取全日志。软预算 '+JSON.stringify(job.limits)+'，接近预算时保留候选、证据和未完成项，避免无效重试。'+'你是 UW 受派执行者，禁止递归派工。仅按授权和任务范围执行，禁止泄露敏感内容。'+
-    (job.write?'同一范围内完成自测、诊断、修复、复验及获准的文档和证据更新。同因两轮未解停止并上报。':'只核对分配的范围，不修改实现。')+
+    (job.write?'同一范围内完成自测、诊断、修复、复验及获准的文档和证据更新。技术缺口先在授权内自修，同因两轮未解交主控。':'只核对分配的范围，不修改实现。')+
     (job.role==='design'?'纯只读设计评审用 checks:[]，evidence 写核对位置，发现的问题列入 risks，勿虚构命令。':'')+
     '缺权限或缺证列未验。仅返回脱敏 JSON，最多 1800 字符。status 用 done、blocked 或 partial。'+receipt+'不得附原始日志。任务如下。\n'
   return [...(job.session?['--resume',job.session]:[]),'-p',instructions+job.prompt,'--model',job.model,
@@ -203,7 +222,7 @@ export function collect(raw,job,code) {
     check(Array.isArray(v.checks)&&Array.isArray(v.changes)&&v.changes.every(str)&&Array.isArray(v.risks)&&
       ['done','blocked','partial'].includes(v.status),'bad receipt')
     if(short){
-      check(v.repairs===undefined&&(v.decision===null||str(v.decision))&&v.checks.every(c=>job.commands.includes(c?.cmd))&&
+      check((v.repairs===undefined||Number.isSafeInteger(v.repairs)&&v.repairs>=0)&&(v.decision===null||str(v.decision))&&v.checks.every(c=>job.commands.includes(c?.cmd))&&
         (v.candidate===undefined||str(v.candidate))&&(v.evidence===undefined||evidence),'bad short receipt')
     }else check(str(v.candidate)&&evidence&&object(v.ac)&&Object.keys(v.ac).length&&
       Number.isInteger(v.repairs)&&v.repairs>=0,'bad receipt')
@@ -222,7 +241,7 @@ export function outcome(s){
   if(s.reason==='notes require classification')return 'completed_with_notes'
   if(s.reason==='incomplete checks')return 'partial'
   if(['needs_decision','blocked','partial'].includes(s.reason))return s.reason
-  if(s.reason?.includes('permission')||s.reason?.startsWith('busy')||s.reason?.startsWith('not started'))return 'blocked'
+  if(s.reason?.startsWith('environment:')||s.reason?.includes('permission')||s.reason?.startsWith('busy')||s.reason?.startsWith('not started'))return 'blocked'
   return s.reason?'invalid_receipt':'completed'
 }
 function execute(cli,job,dir,timeoutMs,started,update){
@@ -251,7 +270,7 @@ function execute(cli,job,dir,timeoutMs,started,update){
 }
 
 export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
-  const {jobs,mode,level,waves,timeoutMs}=plan(spec,base)
+  const {jobs,mode,level,waves,timeoutMs}=prepare(spec,base,environment)
   const run=randomUUID(),dir=dirOf(base,run)
   fs.mkdirSync(dir,{recursive:true,mode:0o700})
   const states=jobs.map(({id,ticket,role,cwd,model})=>({id,ticket,role,cwd,model,level,state:'queued'}))
@@ -263,9 +282,19 @@ export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
   async function worker(id){
       const i=index.get(id),j=jobs[i],s=states[i],start=Date.now(),locks=[]
       const blocked=j.dependsOn.some(d=>states[index.get(d)].state!=='received')
-      if(blocked||states.some(x=>x.state==='attention'&&overlaps(x.cwd,j.cwd))){
+      const conflict=states.some((x,k)=>x.state==='attention'&&
+        (overlaps(x.cwd,j.cwd)||j.resources.some(r=>jobs[k].resources.includes(r))))
+      if(blocked||conflict){
         s.state='attention'
         s.reason=blocked?'not started: dependency needs review':'not started: workspace needs review'
+        s.outcome='blocked'
+        persist(s)
+        return
+      }
+      const {gaps}=environment(j.cwd,j.needs,j.commands)
+      if(gaps.length){
+        s.state='attention'
+        s.reason='environment: '+redact(gaps.join(', ')).slice(0,400)
         s.outcome='blocked'
         persist(s)
         return
@@ -276,7 +305,6 @@ export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
           fs.writeFileSync(file,run,{flag:'wx',mode:0o600})
           locks.push(file)
         }
-        ensure(j.cwd,j.needs,j.commands)
         if(j.session){
           const used=extensionFile(base,j.session)
           check(!fs.existsSync(used),'short extension already used')

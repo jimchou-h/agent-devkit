@@ -26,8 +26,8 @@ export function redact(s){
 }
 
 export function checkCommand(c) {
-  // Only the pnpm script name may carry colon-separated segments.
-  if(typeof c==='string'&&/^pnpm (?:run )?(?:test|lint|typecheck|build|check|vitest)(?::[a-zA-Z0-9_][\w-]*)+(?= |$)/.test(c))
+  // 冒号只允许出现在已审检查脚本名称内。npm 和 yarn 要求显式 run。
+  if(typeof c==='string'&&/^(?:pnpm (?:run )?|(?:npm|yarn) run )(?:test|lint|typecheck|build|check|vitest)(?::[a-zA-Z0-9_][\w-]*)+(?= |$)/.test(c))
     c=c.replace(/:[\w-]+(?::[\w-]+)*(?= |$)/,'')
   if(typeof c!=='string'||! /^(?:pnpm|npm|yarn|git|node|openspec)(?: [\w./-]+)+$/.test(c) ||
     !/^(?:(?:pnpm|npm|yarn) (?:run )?(?:test|lint|typecheck|build|check|vitest)|git (?:status|diff|ls-files|rev-parse)|node --test|openspec validate)(?: |$)/.test(c) ||
