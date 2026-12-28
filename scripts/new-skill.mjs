@@ -11,7 +11,8 @@ if (extra.length || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name??'') ||
   throw Error('用法 npm run new:skill -- <小写短横线名称> <agents|codex> "<单行用途>"');
 const file=join(root,'skills.json'), dir=join(root,'skills',name);
 const original=readFileSync(file,'utf8'),config=JSON.parse(original);
-if (existsSync(dir) || Object.hasOwn(config.skills,name) || config.optional.includes(name) || Object.hasOwn(config.tools,name))
+if (existsSync(dir) || Object.hasOwn(config.skills,name) || Object.hasOwn(config.vendor,name) ||
+    name.startsWith('openspec-') || config.optional.includes(name) || Object.hasOwn(config.tools,name))
   throw Error('名称已登记或目录已存在，未覆盖');
 mkdirSync(dir);
 writeFileSync(join(dir,'SKILL.md'),[

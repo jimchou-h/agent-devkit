@@ -3,19 +3,36 @@ import { homedir } from 'node:os';
 import { resolve, join, dirname, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { openSpecSources } from './openspec.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const config = JSON.parse(readFileSync(join(root, 'skills.json'), 'utf8'));
 const args = process.argv.slice(2);
 const action = args.shift() || '--doctor';
-if (!['--doctor','--install','--list','--export'].includes(action)) throw Error('未知操作 '+action);
+if (!['--doctor','--install','--list','--export','--setup'].includes(action)) throw Error('未知操作 '+action);
 const output = action === '--export' ? args.shift() : null;
 if (action === '--export' && (!output || !args.length)) throw Error('用法 npm run export:skills -- <新目录> <技能名...>');
+const setup = action==='--setup';
+if (setup && args.length) throw Error('按名称安装请用 npm run install:skills -- <技能名>');
 const requested = new Set(args);
+for (const name of requested) {
+  if (Object.hasOwn(config.dependencies,name)) for (const dep of config.dependencies[name]) requested.add(dep);
+}
 const selected = [];
-for (const item of readdirSync(join(root,'skills'),{withFileTypes:true})) {
-  if (item.isDirectory() && !Object.hasOwn(config.skills,item.name)) throw Error('未登记的技能 '+item.name);
+const sources = [];
+for (const dir of ['skills','vendor']) {
+  for (const item of readdirSync(join(root,dir),{withFileTypes:true})) {
+    if (item.isDirectory() && !Object.hasOwn(config[dir],item.name)) throw Error('未登记的技能 '+item.name);
+  }
+  for (const [name,target] of Object.entries(config[dir])) {
+    if (dir==='vendor' && Object.hasOwn(config.skills,name)) throw Error('技能重名 '+name);
+    sources.push([name,target,join(root,dir,name),dir==='vendor'?'第三方':'内置']);
+  }
+}
+for (const [name,deps] of Object.entries(config.dependencies)) {
+  for (const id of [name,...deps]) {
+    if (!sources.some(([key])=>key===id)) throw Error('未登记的依赖 '+id);
+  }
 }
 const paths = { agents: join(homedir(), '.agents/skills'), codex: join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'skills') };
 const configured = process.env[config.tools['skill-eval']];
@@ -54,13 +71,20 @@ function hash(dir, entry) {
   }
   return h.digest('hex');
 }
-const sources = Object.entries(config.skills).map(([name,target])=>[name,target,join(root,'skills',name)]);
-if (available && !output) sources.push(['skill-eval','codex',join(evaluator,'skills/skill-eval')]);
+if (available && !output) sources.push(['skill-eval','codex',join(evaluator,'skills/skill-eval'),'外部']);
+if (setup || action==='--doctor' || (action==='--list' && (!requested.size || args.some(n=>n.startsWith('openspec'))))) {
+  try {
+    sources.push(...openSpecSources(config.tools.openspec,setup));
+  } catch (error) {
+    console.warn('OpenSpec 未就绪',error.message);
+    if (setup) process.exitCode=1;
+  }
+}
 for (const key of requested) {
   if (!sources.some(([name])=>name===key)) throw Error('未知或不可用的技能 '+key);
 }
 if (action==='--list') console.log('名称 | 安装位置 | 来源 | 题数 | 本机状态');
-for (const [name, target, src] of sources) {
+for (const [name, target, src, origin] of sources) {
   if (requested.size && !requested.has(name)) continue;
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || !Object.hasOwn(paths,target)) throw Error(name);
   if (!lstatSync(src).isDirectory()) throw Error('Unexpected skill directory: '+name);
@@ -97,31 +121,34 @@ for (const [name, target, src] of sources) {
   }
   if (action==='--list') {
     const state=!found.length?'未安装':found.length>1?'多份安装':hash(found[0])===current?'一致':'有差异';
-    console.log([name,target,entry===undefined?'内置':'外部',count,state].join(' | '));
+    console.log([name,target,origin,count,state].join(' | '));
     continue;
   }
   if (!found.length) {
     missing.push([src,join(paths[target],name),entry]);
-    console.log('待安装',name);
+    if (origin==='OpenSpec' && action==='--doctor') console.log('按需补充',name,'(npm run setup)');
+    else console.log('待安装',name);
   } else {
     if (found.length > 1) console.warn('发现同名副本',name);
     for (const path of found) console.log(hash(path) === current ? '一致' : '有差异',path);
   }
 }
-if (action==='--doctor') for (const name of config.optional) {
+if (setup || action==='--doctor') for (const name of config.optional) {
   if (!locations(name).some(p=>existsSync(join(p,'SKILL.md')))) console.warn('按需补充',name);
 }
-const command = process.platform === 'win32' ? 'where.exe' : 'which';
-if (action==='--doctor' && spawnSync(command,['openspec']).status !== 0) console.warn('规格工具未定位，请检查 PATH');
 if (output) {
   const dest=resolve(output);
-  const skillsDir=join(root,'skills');
-  if (dest===skillsDir || dest.startsWith(skillsDir+sep)) throw Error('请在 skills 目录外导出');
+  for (const dir of ['skills','vendor']) {
+    const source=join(root,dir);
+    if (dest===source || dest.startsWith(source+sep)) throw Error('请在 '+dir+' 目录外导出');
+  }
   mkdirSync(dirname(dest),{recursive:true});
   mkdirSync(dest);
   copyFileSync(join(root,'LICENSE'),join(dest,'LICENSE'),constants.COPYFILE_EXCL);
+  if ([...requested].some(name=>Object.hasOwn(config.vendor,name)))
+    copyFileSync(join(root,'vendor/LICENSE.mattpocock'),join(dest,'LICENSE.mattpocock'),constants.COPYFILE_EXCL);
 }
-if (action==='--install' || output) {
+if (setup || action==='--install' || output) {
   // 已有副本可能含尚未同步的个人修改，只安装缺失项。
   for (const [from,to,entry] of (output ? selected : missing)) {
     mkdirSync(dirname(to),{recursive:true});
@@ -146,7 +173,7 @@ if (output) {
     const files=Object.fromEntries(readdirSync(to,{recursive:true}).sort()
       .filter(f=>lstatSync(join(to,f)).isFile())
       .map(f=>[f.split(sep).join('/'),createHash('sha256').update(readFileSync(join(to,f))).digest('hex')]));
-    return {name,target:config.skills[name],files};
+    return {name,target:config.skills[name] ?? config.vendor[name],files};
   });
   writeFileSync(join(output,'manifest.json'),JSON.stringify({algorithm:'sha256',skills},null,2)+'\n',{flag:'wx'});
 }

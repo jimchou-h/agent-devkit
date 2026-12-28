@@ -11,18 +11,38 @@
     "change-review": "agents"
   },
   "optional": [
-    "openspec-explore",
-    "openspec-propose",
-    "openspec-apply-change",
-    "openspec-verify-change",
-    "openspec-sync-specs",
-    "openspec-archive-change",
     "to-tickets",
     "setup-matt-pocock-skills"
   ],
   "tools": {
     "code-lint-fs": "3.0.0",
     "skill-eval": "SKILL_EVAL_HOME",
-    "openspec": "PATH"
+    "openspec": {
+      "version": "2.2.0",
+      "workflows": [
+        "propose",
+        "explore",
+        "new",
+        "continue",
+        "apply",
+        "update",
+        "ff",
+        "sync",
+        "archive",
+        "bulk-archive",
+        "verify",
+        "onboard"
+      ]
+    }
+  },
+  "vendor": {
+    "grill-me": "agents",
+    "grilling": "agents",
+    "tdd": "agents"
+  },
+  "dependencies": {
+    "grill-me": [
+      "grilling"
+    ]
   }
 }

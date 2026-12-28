@@ -11,7 +11,7 @@ function fixture(t) {
   const root=join(tmp,'工具 kit');
   mkdirSync(root);
   const src=dirname(import.meta.dirname);
-  for (const dir of ['scripts','skills']) {
+  for (const dir of ['scripts','skills','vendor']) {
     for (const item of readdirSync(join(src,dir),{recursive:true,withFileTypes:true})) {
       if (!item.isFile()) continue;
       const dest=join(root,item.parentPath.slice(src.length),item.name);
@@ -24,7 +24,7 @@ function fixture(t) {
   const home=join(tmp,'home');
   const file=join(home,'.codex/skills/skill-eval/SKILL.md');
   function run(tool,...args) {
-    const env={...process.env,HOME:home,USERPROFILE:home,CODEX_HOME:join(home,'.codex'),SKILL_EVAL_HOME:tool};
+    const env={...process.env,HOME:home,USERPROFILE:home,CODEX_HOME:join(home,'.codex'),SKILL_EVAL_HOME:tool,npm_execpath:join(tmp,'no-install.cjs')};
     assert.equal(spawnSync(process.execPath,['-p',"require('node:os').homedir()"],{env,encoding:'utf8'}).stdout.trim(),home);
     const r=spawnSync(process.execPath,[join(root,'scripts/skills.mjs'),...args],{cwd:tmp,env,encoding:'utf8'});
     assert.equal(r.status,0,r.stderr);
@@ -107,3 +107,66 @@ test('new local skills require safe names and private files cannot ship',t=>{
   writeFileSync(join(dir,'.env'),'fake');
   assert.match(invoke('skills.mjs',['--install','example-tool'],1),/禁止分发/);
 });
+
+test('vendor install, dependency, export and local edits', t => {
+  const {run,invoke,home,tmp}=fixture(t)
+  const skills=join(home,'.agents/skills')
+  run('','--install','grill-me')
+  assert.deepEqual(readdirSync(skills).sort(),['grill-me','grilling'])
+  const local=join(skills,'grilling/SKILL.md')
+  writeFileSync(local,'personal')
+  assert.match(run('','--install','grill-me'),/有差异/)
+  assert.equal(readFileSync(local,'utf8'),'personal')
+  run('','--install','tdd')
+  assert.match(run('','--list','tdd'),/tdd .*第三方 .*一致/)
+  const dest=join(tmp,'vendor-kit')
+  run('','--export',dest,'grill-me','tdd')
+  const rows=JSON.parse(readFileSync(join(dest,'manifest.json'))).skills
+  assert.deepEqual(rows.map(r=>r.name).sort(),['grill-me','grilling','tdd'])
+  assert.ok(rows.every(r=>r.target==='agents'))
+  assert.deepEqual(Object.keys(rows.find(r=>r.name==='tdd').files).sort(),['SKILL.md','mocking.md','refactoring.md','tests.md'])
+  assert.match(readFileSync(join(dest,'LICENSE.mattpocock'),'utf8'),/Matt Pocock/)
+  invoke('new-skill.mjs',['grilling','agents','重复'],1)
+})
+
+test('setup uses the official generator without touching projects or replacing local skills', t => {
+  const {run,home,tmp,root}=fixture(t)
+  const report=run('')
+  if (!report.includes('OpenSpec CLI 2.2.0')) return t.skip('requires OpenSpec 2.2.0')
+  const dir=join(home,'.agents/skills')
+  run('','--setup')
+  for (const name of ['openspec','openspec-explore','openspec-propose','openspec-apply-change',
+    'openspec-verify-change','openspec-sync-specs','openspec-archive-change','tdd','grill-me','grilling']) {
+    assert.ok(existsSync(join(dir,name,'SKILL.md')),name)
+  }
+  const verify=join(dir,'openspec-verify-change/SKILL.md')
+  writeFileSync(verify,'local')
+  assert.match(run('','--setup'),/有差异.*openspec-verify-change/)
+  assert.equal(readFileSync(verify,'utf8'),'local')
+  assert.ok(!existsSync(join(tmp,'openspec')) && !existsSync(join(root,'openspec')))
+})
+
+test('doctor never installs a CLI and setup leaves a different version intact', t => {
+  const {tmp,root,home}=fixture(t)
+  const bin=join(tmp,'bin')
+  mkdirSync(bin)
+  const win=process.platform==='win32'
+  const env={...process.env, HOME:home, USERPROFILE:home, CODEX_HOME:join(home,'.codex'),
+    SKILL_EVAL_HOME:'', npm_execpath:join(tmp,'forbidden.cjs')}
+  const key=Object.keys(env).find(k=>k.toLowerCase()==='path')
+  env[key]=win ? bin+';'+join(env.SystemRoot,'System32') : bin+':/usr/bin:/bin'
+  const log=join(tmp,'npm-attempt')
+  writeFileSync(env.npm_execpath,"require('node:fs').writeFileSync("+JSON.stringify(log)+",'npm')")
+  const run=action=>spawnSync(process.execPath,[join(root,'scripts/skills.mjs'),action],{cwd:tmp,env,encoding:'utf8'})
+  const before=run('--doctor')
+  assert.equal(before.status,0,before.stderr)
+  assert.ok(!existsSync(log) && !existsSync(join(home,'.agents/skills')))
+  const cli=join(bin,win?'openspec.cmd':'openspec')
+  writeFileSync(cli,win?'@echo 1.0.0\r\n':'#!/bin/sh\necho 1.0.0\n',{mode:0o755})
+  const result=run('--setup')
+  assert.equal(result.status,1)
+  assert.match(result.stderr,/当前版本 1\.0\.0.*保留已有 CLI/)
+  assert.ok(!existsSync(log))
+  assert.ok(existsSync(join(home,'.agents/skills/tdd/SKILL.md')))
+  assert.ok(!existsSync(join(home,'.agents/skills/openspec')))
+})
