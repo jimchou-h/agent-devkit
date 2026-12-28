@@ -110,10 +110,13 @@ $project-quality 扫描本次改动，并单独列出可读性和复用方面的
 
 ### 架构规则与技术债
 
-在目标项目里手动调用。架构文档先列通用原则 R1–R10，再用「职责与依赖」「架构不变量」说明项目边界和验证场景。已有等价内容原位保留，旧版 AGENTS.md 中的约束默认引用，迁移需明确指定。纯改名且无失效引用时无需同步。UW 按需查阅项目规则，无需加载此技能。
+在目标项目里手动调用。ARCHITECTURE.md 保留 R1–R10、职责与依赖、架构不变量。AGENTS.md 简述核心约束和高风险提醒，按任务指定设计或动手前必读的章节。旧版独有规则原位引用，迁移需明确指定。纯改名且无失效引用时无需同步。
+
+例如，项目可在 AGENTS.md 规定，改导出截止日时先查筛选契约，影响不明时先查职责边界，仅改按钮错字时可跳过。UW 沿用项目约定，无需加载治理技能。
 
 ```text
-$architecture-governance init 建立项目架构文档并补充按需阅读入口。
+$architecture-governance init 建立架构文档，在 AGENTS.md 补核心约束和各类任务必读的章节。
+$architecture-governance sync 只升级 AGENTS.md 的旧架构导航，沿用实际章节和现有安全规则。
 $architecture-governance sync 只更新报表模块迁移后失效的规则。
 $architecture-governance audit 抽查共享入口是否仍符合约定。
 $architecture-governance check 列表和导出准备分别判断截止日，是否符合现有约束？

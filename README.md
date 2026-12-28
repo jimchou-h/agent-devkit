@@ -49,7 +49,7 @@ $unified-dev-workflow 修复复制按钮失效的问题。先复现，再验证�
 | 分级开发、自测和独立验收 | [unified-dev-workflow](skills/unified-dev-workflow/SKILL.md) | [日志](skills/unified-dev-workflow/CHANGELOG.md) |
 | 验证浏览器交互和响应式布局 | [browser-acceptance](skills/browser-acceptance/SKILL.md) | [日志](skills/browser-acceptance/CHANGELOG.md) |
 | 审查本次改动的代码质量 | [project-quality](skills/project-quality/SKILL.md) | [日志](skills/project-quality/CHANGELOG.md) |
-| 建立和维护架构约束 | [architecture-governance](skills/architecture-governance/SKILL.md) | [日志](skills/architecture-governance/CHANGELOG.md) |
+| 建立架构约束，指定各类改动必读的章节 | [architecture-governance](skills/architecture-governance/SKILL.md) | [日志](skills/architecture-governance/CHANGELOG.md) |
 | 评估技术债及其对后续需求的影响 | [project-architecture](skills/project-architecture/SKILL.md) | [日志](skills/project-architecture/CHANGELOG.md) |
 | 换会话时接续项目决策和进度 | [project-memory](skills/project-memory/SKILL.md) | [日志](skills/project-memory/CHANGELOG.md) |
 | 把项目知识整理进 XMind | [project-mindmap](skills/project-mindmap/SKILL.md) | [日志](skills/project-mindmap/CHANGELOG.md) |
