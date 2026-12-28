@@ -6,7 +6,8 @@
     "project-memory": "agents",
     "browser-acceptance": "agents",
     "web-code-move-gated": "agents",
-    "architecture-governance": "agents"
+    "architecture-governance": "agents",
+    "project-mindmap": "agents"
   },
   "optional": [
     "openspec-explore",
