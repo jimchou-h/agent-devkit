@@ -92,3 +92,22 @@ test('dispatch passes reporting triggers to a fresh worker without losing its fi
     assert.ok(reporting.includes(term), 'missing worker reporting instruction ' + term)
   }
 })
+
+test('dispatch keeps implementation, integration and independent acceptance separate', () => {
+  const dispatch = entry.split('## 4. 派工与续接')[1]
+  assert.match(dispatch, /首次派工.*AC.*执行者.*验证脚本.*文档.*不代做已派工作/)
+  assert.match(dispatch, /实施者兼任.*大型 L3.*冻结后.*新会话.*不得兼任 A\/B/)
+  assert.match(entry, /定向回归.*冒烟.*自测.*停写后才冻结候选.*全检/)
+  assert.match(dispatch, /普通命令.*不默认 1 秒.*外层等待覆盖内层/)
+  assert.match(dispatch, /长日志.*退出码.*首个失败.*证据位置/)
+})
+
+test('only difficult repairs route the original worker to optional diagnosing-bugs', () => {
+  const rule = entry.split('\n').find(line => line.includes('diagnosing-bugs'))
+  assert.match(rule ?? '', /原执行者.*仅.*根因难明.*偶发.*并发.*性能回退.*同因两轮未解.*加载.*diagnosing-bugs.*缺失沿原流程/)
+  assert.match(entry, /两轮未解先由主控复盘.*授权内等效路径/)
+  assert.equal(entry.match(/diagnosing-bugs/g)?.length, 1)
+  assert.doesNotMatch(doc('references/vertical-slice-and-tdd.md'), /diagnosing-bugs/)
+  const { dependencies } = JSON.parse(readFileSync(new URL('../skills.json', import.meta.url), 'utf8'))
+  assert.ok(!dependencies['unified-dev-workflow']?.includes('diagnosing-bugs'))
+})
