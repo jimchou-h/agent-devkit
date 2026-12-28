@@ -1,12 +1,13 @@
 #requires -Version 7.5
 param(
     [Parameter(Mandatory)][string]$File,
-    [string]$Search = '',
+    [string[]]$Search = @(),
     [string[]]$Parent,
     [string]$Title,
     [string[]]$Points = @(),
     [string]$Approve,
-    [System.Collections.IDictionary]$Tree
+    [System.Collections.IDictionary]$Tree,
+    [ValidateRange(0,30)][int]$ContextDepth = 0
 )
 $ErrorActionPreference = 'Stop'
 $path = (Get-Item -LiteralPath $File).FullName
@@ -19,13 +20,18 @@ function Read-MapJson($zip) {
     try { $reader.ReadToEnd() } finally { $reader.Dispose() }
 }
 
-function Show-Branch($topic, $ancestors) {
+function Show-Branch($topic, $ancestors, $remaining = -1) {
     $branch = $ancestors + @($topic.title)
-    if (($Search -and ([string]$topic.title).Contains($Search, [StringComparison]::OrdinalIgnoreCase)) -or
-        (!$Search -and $branch.Count -le 2)) {
+    foreach ($term in $Search) {
+        if (![string]::IsNullOrWhiteSpace($term) -and ([string]$topic.title).Contains($term, [StringComparison]::OrdinalIgnoreCase)) {
+            $remaining = $ContextDepth
+            break
+        }
+    }
+    if ($remaining -ge 0 -or (!$Search -and $branch.Count -le 2)) {
         ConvertTo-Json -InputObject $branch -Compress
     }
-    foreach ($child in $topic.children.attached) { Show-Branch $child $branch }
+    foreach ($child in $topic.children.attached) { Show-Branch $child $branch ($remaining - 1) }
 }
 
 function New-MapBranch($node, $depth) {
@@ -70,6 +76,7 @@ $archive = [IO.Compression.ZipFile]::OpenRead($path)
 try { $raw = Read-MapJson $archive } finally { $archive.Dispose() }
 $sheets = ConvertFrom-Json -InputObject $raw -AsHashtable -DateKind String -NoEnumerate
 if ($sheets -isnot [array] -or !$sheets.Count) { throw '无法识别画布' }
+if ($ContextDepth -and !$Search) { throw '展开子节点需要搜索词' }
 if (!$Parent) {
     if ($Title -or $Approve -or $Points.Count -or $Tree) { throw '缺少父路径' }
     foreach ($sheet in $sheets) { Show-Branch $sheet.rootTopic @() }

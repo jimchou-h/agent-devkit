@@ -30,6 +30,13 @@ try {
     $result = & $tool @plan -Approve $token
     if ((Get-FileHash $result.Backup).Hash -ne $hash) { throw '备份不一致' }
     if ((& $tool $file -Search '按 ID') -cne '["搜索","召回","去重","按 ID 合并"]') { throw '新增路径错误' }
+    $afterWrite = (Get-FileHash $file).Hash
+    $paths = @(& $tool $file -Search '召回','去重','id' -ContextDepth 1)
+    if ($paths.Count -ne 4 -or $paths[-1] -cne '["搜索","召回","去重","保留首次出现"]') { throw '重叠命中重复或遗漏' }
+    if (@(& $tool $file -Search '召回' -ContextDepth 1).Count -ne 2) { throw '展开越界' }
+    if (@(& $tool $file -Search 'id','首次').Count -ne 2) { throw '多词检索失败' }
+    if ((Get-FileHash $file).Hash -ne $afterWrite) { throw '检索改变了原件' }
+    Assert-Rejected { & $tool @plan -Search '召回' -ContextDepth 1 -Approve $token } '搜索和追加'
     Assert-Rejected { & $tool @plan } '同名'
     $plan.Title = '改稿'
     Assert-Rejected { & $tool @plan -Approve $stale } '已变化'
@@ -53,6 +60,23 @@ try {
     if ((& $tool $file -Search 超时) -cne '["搜索","资源管理","连接池","上限","超时"]') { throw '深层路径错误' }
     if (@(& $tool $file -Search 上限).Count -ne 2) { throw '不同父节点下的同名主题丢失' }
     Assert-Rejected { & $tool @deep } '同名'
+    $scan = "$PSScriptRoot/../skills/project-mindmap/find.ps1"
+    $sample = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+    [void][IO.Directory]::CreateDirectory($sample)
+    try {
+        [IO.File]::Copy($file,"$sample/a.xmind")
+        [IO.File]::Copy($result.Backup,"$sample/b.xmind")
+        [IO.File]::WriteAllText("$sample/c.xmind",'invalid')
+        $beforeScan = (Get-FileHash "$sample/*.xmind").Hash -join ','
+        $rows = @(& $scan -Directory $sample -Search '连接池','超时' | ConvertFrom-Json)
+        if (($rows.status -join ',') -ne 'ok,no-match,unreadable') { throw '跨图扫描状态错误' }
+        if ($rows[0].paths.Count -ne 4 -or $rows[0].paths[-1][-1] -ne '超时') { throw '跨图展开错误' }
+        if ($rows[1].paths[0][0] -ne '搜索') { throw '无命中时缺根路径' }
+        if (((Get-FileHash "$sample/*.xmind").Hash -join ',') -ne $beforeScan) { throw '跨图扫描改变了文件' }
+    } finally {
+        foreach ($name in 'a.xmind','b.xmind','c.xmind') { [IO.File]::Delete((Join-Path $sample $name)) }
+        [IO.Directory]::Delete($sample)
+    }
     'project-mindmap OK'
 } finally {
     [IO.File]::Delete($file)

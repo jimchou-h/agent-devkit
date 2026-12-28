@@ -115,7 +115,7 @@ $unified-dev-workflow 复制订单号后页面提示成功，但剪贴板是空�
 | [维护项目架构规则](skills/architecture-governance/SKILL.md) | `$architecture-governance init` 建立 ARCHITECTURE.md 和 AGENTS.md 导航，职责、依赖或不变量改变后用 `sync` 更新。只读抽查用 `audit`，核对单次方案用 `check`。 |
 | [审查与管理技术债](skills/project-architecture/SKILL.md) | `$project-architecture 只读审查本次变更，分开列出值得修的问题和可沉淀的规则。允许零发现。` |
 | [换会话继续工作](skills/project-memory/SKILL.md) | `$project-memory 记录本轮决策、验证结果和下一步。` |
-| [项目知识导图](skills/project-mindmap/SKILL.md) | `$project-mindmap 从当前项目提炼一个知识点，讲清原理并推荐导图位置。` 可一次预览多层子树，确认后整棵追加。需 PowerShell 7.5+，默认读取 `~/Desktop/个人/思维导图` 下的现代 XMind 文件。 |
+| [项目知识导图](skills/project-mindmap/SKILL.md) | `$project-mindmap 从项目提炼一个知识点，讲清原理，自己检索 ./maps 下的导图，只预览值得补充的部分。` 已覆盖时不新增，归属不明先追问。多层子树确认后整棵追加。需 PowerShell 7.5+，默认读取 `~/Desktop/个人/思维导图` 下的现代 XMind 文件。 |
 | [迁移 Web 应用](skills/web-code-move-gated/SKILL.md) | `$web-code-move-gated 只读核对旧工程和目标范例，先给出迁移范围。` |
 | [验证页面流程和布局](skills/browser-acceptance/SKILL.md) | `$browser-acceptance 用测试数据检查手机宽度下结算按钮是否被遮挡。` |
 | [评测一个 Skill](https://github.com/jimchou-h/skill-eval) | `$skill-eval 检查我的开发工作流有没有失效链接。` |
