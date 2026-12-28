@@ -158,12 +158,22 @@ test('Matt Pocock snapshots ship with their dependencies and support files', t =
 test('setup uses the official generator without touching projects or replacing local skills', t => {
   const {run,home,tmp,root}=fixture(t)
   const report=run('')
-  if (!report.includes('OpenSpec CLI 2.2.0')) return t.skip('requires OpenSpec 2.2.0')
+  const {tools, vendor}=JSON.parse(readFileSync(join(root,'skills.json'),'utf8'))
+  const {version, workflows}=tools.openspec
+  if (!report.includes('OpenSpec CLI '+version)) return t.skip('requires OpenSpec '+version)
   const dir=join(home,'.agents/skills')
   run('','--setup')
-  for (const name of ['openspec','openspec-explore','openspec-propose','openspec-apply-change',
-    'openspec-verify-change','openspec-sync-specs','openspec-archive-change',...Object.keys(JSON.parse(readFileSync(join(root,'skills.json'))).vendor)]) {
+  const generated=readdirSync(dir).filter(n=>n.startsWith('openspec-'))
+  const suffixes={sync:'sync-specs', explore:'explore', propose:'propose', onboard:'onboard'}
+  const expected=workflows.map(w=>'openspec-'+(suffixes[w] ?? w+'-change'))
+  assert.deepEqual(generated.sort(),expected.sort())
+  for (const name of ['openspec',...generated,...Object.keys(vendor)]) {
     assert.ok(existsSync(join(dir,name,'SKILL.md')),name)
+  }
+  for (const file of ['openspec/references/answers.md','openspec/references/project-config.md',
+    'openspec/references/where-things-stand.md','openspec-explore/references/create-change.md',
+    'openspec-explore/references/project-recovery.md']) {
+    assert.ok(readFileSync(join(dir,file),'utf8').trim(),file)
   }
   const verify=join(dir,'openspec-verify-change/SKILL.md')
   writeFileSync(verify,'local')

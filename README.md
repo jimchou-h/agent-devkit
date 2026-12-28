@@ -15,7 +15,7 @@ npm run setup
 npm run doctor
 ```
 
-`setup` 只补缺失项，保留已有副本和个人配置。它会安装内置技能、[8 个 Matt Pocock 英文技能](vendor/README.md)和 OpenSpec 工作流。若本机没有 OpenSpec，会通过 npm 全局安装 `@fission-ai/openspec@2.2.0`。若版本不同，会提示并保留现有版本。
+`setup` 只补缺失项，保留已有副本和个人配置。它会安装内置技能、[8 个 Matt Pocock 英文技能](vendor/README.md)和 OpenSpec 工作流。若本机没有 OpenSpec，会通过 npm 全局安装 `@fission-ai/openspec@2.4.2`。若版本不同，会提示并保留现有版本。
 
 只想试用开发工作流？在仓库根目录运行 `npm run install:skills -- unified-dev-workflow` 即可，跳过 OpenSpec 安装。
 

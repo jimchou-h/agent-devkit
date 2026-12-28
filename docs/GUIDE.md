@@ -13,8 +13,10 @@ npm run doctor
 
 `setup` 安装缺失的内置技能、[8 个 Matt Pocock 英文技能](../vendor/README.md)和 OpenSpec 入口。默认安装到用户的 `.agents/skills`，标为 codex 的技能安装到 `CODEX_HOME/skills` 或 `.codex/skills`。已定位的 Skill Eval 仍按原约定接入。已有副本即使有差异也会保留。
 
-- **OpenSpec**　版本和工作流见 [skills.json](../skills.json)。PATH 缺少 CLI 时通过 npm 全局安装 `@fission-ai/openspec@2.2.0`，需要联网和 npm 全局目录写权限。已有其他版本或安装失败时保留现场，继续安装本地技能，最后返回非零。按提示处理版本或 PATH 后重新运行。
+- **OpenSpec**　版本和工作流见 [skills.json](../skills.json)。PATH 缺少 CLI 时通过 npm 全局安装 `@fission-ai/openspec@2.4.2`，需要联网和 npm 全局目录写权限。已有其他版本或安装失败时保留现场，继续安装本地技能，最后返回非零。按提示处理版本或 PATH 后重新运行。
+- **升级已有安装**　先备份个人修改，运行 `npm install -g @fission-ai/openspec@2.4.2`，核对 `openspec --version`。将确认要替换的旧 OpenSpec 技能目录移到技能搜索路径之外，再运行 `npm run setup` 和 `npm run doctor`。升级无需改现有项目配置。
 - **生成范围**　使用官方 CLI 在临时目录生成通用入口和 12 个工作流，包含 Verify。仅将缺失的技能装入用户目录。不会初始化业务仓库或修改个人 OpenSpec 配置。项目自己的规格与配置仍由项目维护。
+- **归档检查**　新增能力时在规格增量的 `## Purpose` 写清用途，归档后用 `openspec validate --specs --strict` 核对主规格，避免留下占位文本。
 - **环境检查**　`doctor` 检查 CLI 版本、技能名称、文档链接、题库和副本。用匹配的 CLI 临时生成内容做比对，退出时清理。看到“待安装”或“按需补充 openspec”可重跑 setup，看到“有差异”先核对个人修改。离线只装仓库里的技能可用 `npm run install:skills`。
 
 | 目录 | 技能 |
