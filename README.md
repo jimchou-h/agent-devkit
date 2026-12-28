@@ -15,7 +15,7 @@ npm run setup
 npm run doctor
 ```
 
-`setup` 只补缺失项，保留已有副本和个人配置。它会安装内置技能、[第三方中文技能](vendor/README.md)和 OpenSpec 工作流。若本机没有 OpenSpec，会通过 npm 全局安装 `@fission-ai/openspec@2.2.0`。若版本不同，会提示并保留现有版本。
+`setup` 只补缺失项，保留已有副本和个人配置。它会安装内置技能、[8 个 Matt Pocock 英文技能](vendor/README.md)和 OpenSpec 工作流。若本机没有 OpenSpec，会通过 npm 全局安装 `@fission-ai/openspec@2.2.0`。若版本不同，会提示并保留现有版本。
 
 只想试用开发工作流？在仓库根目录运行 `npm run install:skills -- unified-dev-workflow` 即可，跳过 OpenSpec 安装。
 
@@ -55,7 +55,7 @@ $unified-dev-workflow 修复复制按钮失效的问题。先复现，再验证�
 | 把项目知识整理进 XMind | [project-mindmap](skills/project-mindmap/SKILL.md) | [日志](skills/project-mindmap/CHANGELOG.md) |
 | 分阶段迁移 Web 应用 | [web-code-move-gated](skills/web-code-move-gated/SKILL.md) | [日志](skills/web-code-move-gated/CHANGELOG.md) |
 
-需要澄清需求时用 `$grill-me`，安装时会带上 `grilling`。想先写失败测试再实现功能时用 `$tdd`。[更多调用示例](docs/GUIDE.md#调用示例)
+可直接用中文提问。澄清需求用 `$grill-me`，需要同时整理领域术语和架构决定时改用 `$grill-with-docs`。规划 OpenSpec 任务时参考 `to-tickets` 拆分可独立验收的路径。开发时按需用 `$tdd` 或 `$diagnosing-bugs`。[更多调用示例](docs/GUIDE.md#调用示例)
 
 ## 升级与交接
 

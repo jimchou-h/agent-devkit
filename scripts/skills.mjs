@@ -108,7 +108,9 @@ for (const [name, target, src, origin] of sources) {
   if (!text.split(/\r?\n/).includes('name: '+name)) throw Error('Unexpected skill name: '+name);
   for (const file of readdirSync(src,{recursive:true}).filter(f=>f.endsWith('.md'))) {
     const path = join(src,file);
-    for (const [,link] of readFileSync(path,'utf8').matchAll(/\]\(([^)#\s]+)/g)) {
+    // 围栏里的 Markdown 示例可能指向示例项目，正文链接仍需逐条核对。
+    const prose = readFileSync(path,'utf8').replace(/^ {0,3}(`{3,}|~{3,})[^\r\n]*\r?\n[\s\S]*?^ {0,3}\1[ \t]*\r?$/gm,'');
+    for (const [,link] of prose.matchAll(/\]\(([^)#\s]+)/g)) {
       if (!/^https?:/.test(link) && !existsSync(resolve(dirname(path),link))) throw Error(file+' -> '+link);
     }
   }

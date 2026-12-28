@@ -11,7 +11,7 @@ npm run setup
 npm run doctor
 ```
 
-`setup` 安装缺失的内置技能、[第三方中文快照](../vendor/README.md)和 OpenSpec 入口。默认安装到用户的 `.agents/skills`，标为 codex 的技能安装到 `CODEX_HOME/skills` 或 `.codex/skills`。已定位的 Skill Eval 仍按原约定接入。已有副本即使有差异也会保留。
+`setup` 安装缺失的内置技能、[8 个 Matt Pocock 英文技能](../vendor/README.md)和 OpenSpec 入口。默认安装到用户的 `.agents/skills`，标为 codex 的技能安装到 `CODEX_HOME/skills` 或 `.codex/skills`。已定位的 Skill Eval 仍按原约定接入。已有副本即使有差异也会保留。
 
 - **OpenSpec**　版本和工作流见 [skills.json](../skills.json)。PATH 缺少 CLI 时通过 npm 全局安装 `@fission-ai/openspec@2.2.0`，需要联网和 npm 全局目录写权限。已有其他版本或安装失败时保留现场，继续安装本地技能，最后返回非零。按提示处理版本或 PATH 后重新运行。
 - **生成范围**　使用官方 CLI 在临时目录生成通用入口和 12 个工作流，包含 Verify。仅将缺失的技能装入用户目录。不会初始化业务仓库或修改个人 OpenSpec 配置。项目自己的规格与配置仍由项目维护。
@@ -79,8 +79,12 @@ npm run doctor
 
 | 想做什么 | 可以这样问 |
 | --- | --- |
-| [澄清需求](../vendor/grill-me/SKILL.md) | `$grill-me 帮我梳理订单导出需求，每次只问一个决策。` 自动带上 [grilling](../vendor/grilling/SKILL.md)。 |
-| 规划 OpenSpec 变更 | `$openspec-propose 按已确认的范围规划订单导出。` |
+| [初始化新项目](../vendor/setup-matt-pocock-skills/SKILL.md) | `$setup-matt-pocock-skills 核对已有工单及领域文档配置，先展示建议。仅使用中文沟通。` 已配置的项目无需重复执行。 |
+| [澄清需求](../vendor/grill-me/SKILL.md) | `$grill-me 帮我梳理订单导出需求，按轮次列出待确认的问题和建议。` 自动带上 [grilling](../vendor/grilling/SKILL.md)。 |
+| [澄清并记录领域决策](../vendor/grill-with-docs/SKILL.md) | `$grill-with-docs 讨论“导出当前页”和“导出筛选结果”的区别，沿用项目已有词汇表。` 内含 [domain-modeling](../vendor/domain-modeling/SKILL.md) 的建模步骤。 |
+| 规划 OpenSpec 变更 | `$openspec-propose 规划订单导出，参考 to-tickets 按可独立验证的用户路径拆分 tasks.md，标明依赖，只做规划。` |
+| [发布已确认的工单](../vendor/to-tickets/SKILL.md) | `$to-tickets 根据已确认的 tasks.md 与现有工单核对映射，按授权范围发布，保留任务编号和依赖。` |
+| [定位疑难缺陷](../vendor/diagnosing-bugs/SKILL.md) | `$diagnosing-bugs 导出 51 条偶尔漏掉最后一条，先建立可重复的失败用例。` |
 | [测试驱动开发](../vendor/tdd/SKILL.md) | `$tdd 先写一个失败的订单筛选测试，再实现这一条行为。` |
 | [开发前评审 Change](../skills/change-review/SKILL.md) | `$change-review 首次评审 export-orders，能开工吗？` 修订后用 `$change-review 增量复核 export-orders，对照上轮阻塞项和父版变化。` |
 | [规划、开发与验收](../skills/unified-dev-workflow/SKILL.md) | `$unified-dev-workflow 给订单列表增加导出功能，先列验收条件。` |

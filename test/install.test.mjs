@@ -124,9 +124,35 @@ test('vendor install, dependency, export and local edits', t => {
   const rows=JSON.parse(readFileSync(join(dest,'manifest.json'))).skills
   assert.deepEqual(rows.map(r=>r.name).sort(),['grill-me','grilling','tdd'])
   assert.ok(rows.every(r=>r.target==='agents'))
-  assert.deepEqual(Object.keys(rows.find(r=>r.name==='tdd').files).sort(),['SKILL.md','mocking.md','refactoring.md','tests.md'])
+  assert.deepEqual(Object.keys(rows.find(r=>r.name==='tdd').files).sort(),['SKILL.md','agents/openai.yaml','mocking.md','tests.md'])
   assert.match(readFileSync(join(dest,'LICENSE.mattpocock'),'utf8'),/Matt Pocock/)
   invoke('new-skill.mjs',['grilling','agents','重复'],1)
+})
+
+test('Matt Pocock snapshots ship with their dependencies and support files', t => {
+  const {run,invoke,home,tmp,root}=fixture(t)
+  const names=["grill-me","grilling","tdd","grill-with-docs","domain-modeling","diagnosing-bugs","to-tickets","setup-matt-pocock-skills"]
+  run('','--install','grill-with-docs')
+  const skills=join(home,'.agents/skills')
+  assert.deepEqual(readdirSync(skills).sort(),['domain-modeling','grill-with-docs','grilling'])
+  run('','--install','to-tickets')
+  assert.ok(existsSync(join(skills,'setup-matt-pocock-skills/issue-tracker-github.md')))
+  const dest=join(tmp,'matt')
+  run('','--export',dest,'grill-me','grill-with-docs','to-tickets','tdd','diagnosing-bugs')
+  const rows=JSON.parse(readFileSync(join(dest,'manifest.json'))).skills
+  assert.deepEqual(rows.map(r=>r.name).sort(),names.sort())
+  for (const {name,files} of rows) {
+    assert.ok(files['agents/openai.yaml'],name)
+    assert.deepEqual(readFileSync(join(dest,name,'SKILL.md')),readFileSync(join(root,'vendor',name,'SKILL.md')))
+  }
+  for (const file of ['domain-modeling/GLOSSARY-FORMAT.md','domain-modeling/ADR-FORMAT.md',
+    'diagnosing-bugs/scripts/hitl-loop.template.sh','setup-matt-pocock-skills/domain.md']) {
+    assert.ok(existsSync(join(dest,file)),file)
+  }
+  // The glossary template contains example links in a code fence. Real links must still resolve.
+  const doc=join(root,'vendor/domain-modeling/GLOSSARY-FORMAT.md')
+  writeFileSync(doc,'\n[missing](./missing.md)\n',{flag:'a'})
+  assert.match(invoke('skills.mjs',['--list','domain-modeling'],1),/missing\.md/)
 })
 
 test('setup uses the official generator without touching projects or replacing local skills', t => {
@@ -136,7 +162,7 @@ test('setup uses the official generator without touching projects or replacing l
   const dir=join(home,'.agents/skills')
   run('','--setup')
   for (const name of ['openspec','openspec-explore','openspec-propose','openspec-apply-change',
-    'openspec-verify-change','openspec-sync-specs','openspec-archive-change','tdd','grill-me','grilling']) {
+    'openspec-verify-change','openspec-sync-specs','openspec-archive-change',...Object.keys(JSON.parse(readFileSync(join(root,'skills.json'))).vendor)]) {
     assert.ok(existsSync(join(dir,name,'SKILL.md')),name)
   }
   const verify=join(dir,'openspec-verify-change/SKILL.md')

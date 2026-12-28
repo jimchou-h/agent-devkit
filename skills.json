@@ -10,10 +10,7 @@
     "project-mindmap": "agents",
     "change-review": "agents"
   },
-  "optional": [
-    "to-tickets",
-    "setup-matt-pocock-skills"
-  ],
+  "optional": [],
   "tools": {
     "code-lint-fs": "3.0.0",
     "skill-eval": "SKILL_EVAL_HOME",
@@ -38,11 +35,23 @@
   "vendor": {
     "grill-me": "agents",
     "grilling": "agents",
-    "tdd": "agents"
+    "tdd": "agents",
+    "grill-with-docs": "agents",
+    "domain-modeling": "agents",
+    "diagnosing-bugs": "agents",
+    "to-tickets": "agents",
+    "setup-matt-pocock-skills": "agents"
   },
   "dependencies": {
     "grill-me": [
       "grilling"
+    ],
+    "grill-with-docs": [
+      "grilling",
+      "domain-modeling"
+    ],
+    "to-tickets": [
+      "setup-matt-pocock-skills"
     ]
   }
 }
