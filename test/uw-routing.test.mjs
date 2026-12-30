@@ -7,6 +7,15 @@ const doc = file => readFileSync(new URL('../skills/unified-dev-workflow/' + fil
 const entry = doc('SKILL.md').split('## 执行索引')[0]
 const codex = doc('references/codex-dispatch.md')
 
+test('the developer uses /tdd across levels and receives the agreed test boundary', () => {
+  const common = entry.split('## 3.')[0]
+  assert.match(common, /各级.*实施者.*\/tdd.*先红后绿/)
+  assert.match(entry.split('## 4. 派工与续接')[1], /首次派工.*测试边界.*\/tdd/)
+  const loop = doc('references/vertical-slice-and-tdd.md').split('## 验证先行')[1]
+  assert.match(loop, /公开入口.*一个.*测试.*最小实现.*下一/)
+  assert.match(loop, /等价重构.*同条件复跑/)
+})
+
 // 仅做静态契约检查。宿主是否采纳参数要看真实派工记录。
 test('first native dispatch selects a role in the main flow, including mixed modes', () => {
   const gate = entry.split('\n').find(line => line.includes('首次原生派工'))
@@ -76,13 +85,26 @@ test('a wait timeout alone does not trigger a status check or duplicate work', (
 
 test('native waits specify an event-driven window bounded by the host and deadline', () => {
   const wait = entry.split('**等待**')[1]?.split('\n')[0] ?? ''
-  const args = wait.match(/wait_agent\((\{[^}]+\})\)/)?.[1]
+  assert.ok(wait.includes('references/codex-dispatch.md#原生等待'))
+  const native = codex.split('## 原生等待')[1]?.split('\n## ')[0] ?? ''
+  const args = native.match(/wait_agent\((\{[^}]+\})\)/)?.[1]
   assert.ok(args, 'missing explicit wait_agent call')
   assert.deepEqual(JSON.parse(args), { timeout_ms: 600000 })
-  assert.match(wait, /300000.*900000/)
+  assert.match(native, /300000.*900000/)
   assert.match(wait, /短轮询|短间隔轮询/)
   assert.match(wait, /宿主上限.*剩余期限/)
-  assert.match(wait, /提前返回/)
+  assert.match(native, /提前返回/)
+})
+
+test('CodeBuddy and hosts without global hooks can wait without querying a model', () => {
+  const wait = entry.split('**等待**')[1]?.split('\n')[0] ?? ''
+  assert.match(wait, /先做独立.*通知.*原句柄/)
+  assert.match(wait, /外层等待覆盖内层/)
+  const buddy = doc('references/codebuddy-dispatch.md')
+  assert.match(buddy, /完成通知.*阻塞等待/)
+  assert.doesNotMatch(buddy, /wait_agent|\.codex|SessionStart/)
+  assert.match(doc('references/external-dispatch.md'), /同一进程句柄.*截止点/)
+  assert.match(doc('references/execution.md'), /每 5 秒.*不唤醒模型/)
 })
 
 test('dispatch passes reporting triggers to a fresh worker without losing its final receipt', () => {
@@ -98,7 +120,6 @@ test('dispatch keeps implementation, integration and independent acceptance sepa
   assert.match(dispatch, /首次派工.*AC.*执行者.*验证脚本.*文档.*不代做已派工作/)
   assert.match(dispatch, /实施者兼任.*大型 L3.*冻结后.*新会话.*不得兼任 A\/B/)
   assert.match(entry, /定向回归.*冒烟.*自测.*停写后才冻结候选.*全检/)
-  assert.match(dispatch, /普通命令.*不默认 1 秒.*外层等待覆盖内层/)
   assert.match(dispatch, /长日志.*退出码.*首个失败.*证据位置/)
 })
 

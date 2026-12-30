@@ -2,6 +2,7 @@ import {watch,decode,observe,handoff} from './progress.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { envFor, redact, checkCommand } from './guard.mjs'
+import { cleanupStatus, scratch } from './scratch.mjs'
 import { scoped } from './scoped-edit.mjs'
 import { ensure,environment,probe } from './preflight.mjs'
 import { readiness } from './readiness.mjs'
@@ -58,7 +59,7 @@ export function brief({run,state,tasks}){
     const {id,role,actual,state,outcome,reason,exit,ms,delta,alerts,summary}=task
     // 计划只引用运行记录。真实会话 ID 留在 status，执行时仍逐项核验。
     const resume=hasSession(task)?run:undefined
-    return {id,role,actual,resume,state,outcome,reason,next:followUp(task),exit,ms,delta,alerts,summary}
+    return {id,role,actual,resume,state,outcome,reason,next:followUp(task),exit,ms,delta,alerts,summary,...(task.retainedTemp?{retainedTemp:task.retainedTemp}:{})}
   })}
 }
 export function status(run, base=root) {
@@ -168,7 +169,7 @@ export function cliArgs(job) {
   const instructions='原目录操作，保留未提交修改，冲突暂停。禁止读取、搜索、输出或改动真实凭证；禁止沿链接越界，仅按必要路径定位，限制搜索与命令输出，禁止反复拉取全日志。软预算 '+JSON.stringify(job.limits)+'，接近预算时保留候选、证据和未完成项，避免无效重试。'+'你是 UW 受派执行者，禁止递归派工。仅按授权和任务范围执行，禁止泄露敏感内容。'+
     (job.write?'同一范围内完成自测、诊断、修复、复验及获准的文档和证据更新。技术缺口先在授权内自修，同因两轮未解交主控。':'只核对分配的范围，不修改实现。')+
     (job.role==='design'?'纯只读设计评审用 checks:[]，evidence 写核对位置，发现的问题列入 risks，勿虚构命令。':'')+
-    '缺权限或缺证列未验。仅返回脱敏 JSON，最多 1800 字符。status 用 done、blocked 或 partial。'+receipt+'不得附原始日志。任务如下。\n'
+    '临时资源先约定回收，结束后核实，残留在 risks 报主控。缺权限或缺证列未验。仅返回脱敏 JSON，最多 1800 字符。status 用 done、blocked 或 partial。'+receipt+'不得附原始日志。任务如下。\n'
   return [...(job.session?['--resume',job.session]:[]),'-p',instructions+job.prompt,'--model',job.model,
     '--strict-mcp-config','--output-format','stream-json','--permission-mode','dontAsk',
     '--tools',tools.join(','),'--allowedTools',...allow,'--disallowedTools',...deny]
@@ -244,8 +245,7 @@ export function outcome(s){
   if(s.reason?.startsWith('environment:')||s.reason?.includes('permission')||s.reason?.startsWith('busy')||s.reason?.startsWith('not started'))return 'blocked'
   return s.reason?'invalid_receipt':'completed'
 }
-function execute(cli,job,dir,timeoutMs,started,update){
-  const tmp=fs.mkdtempSync(path.join(dir,job.id+'-tmp-'))
+function execute(cli,job,dir,tmp,timeoutMs,started,update){
   const logs=['out','err'].map(ext=>fs.openSync(path.join(dir,job.id+'.'+ext),'wx',0o600))
   return new Promise((resolve,reject)=>{
     let child
@@ -311,7 +311,11 @@ export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
           if(j.extension)fs.writeFileSync(used,run,{flag:'wx',mode:0o600})
         }
         s.state='running'
-        const {code,timedOut}=await execute(cli,j,dir,timeoutMs,pid=>{s.pid=pid;persist(s)},progress=>{s.progress=progress;persist(s)})
+        const tmp=scratch(dir,{base,cwd:j.cwd,task:j.id})
+        s.retainedTemp=tmp.dir
+        const {code,timedOut}=await execute(cli,j,dir,tmp.dir,timeoutMs,pid=>{s.pid=pid;persist(s)},progress=>{s.progress=progress;persist(s)})
+        if(timedOut || code===null)tmp.retain(timedOut?'timeout':'exit unconfirmed')
+        else if(tmp.release())delete s.retainedTemp
         s.exit=code
         if(timedOut)s.reason='timeout: check processes, locks and candidate; no automatic retry or resume; use fresh dispatch after verification'
         else{
@@ -321,6 +325,7 @@ export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
         }
       }catch(e){s.reason=e.code==='EEXIST'?'busy: check prior run':'launch or JSON failure'}
       finally{
+        if(s.retainedTemp)s.reason??='check remaining temporary directory'
         s.ms=Date.now()-start
         s.delta=j.session&&!j.previous?null:delta(s.usage,j.previous)
         s.spent={unknown:!!j.spent?.unknown,ms:(j.spent?.ms||0)+s.ms}
@@ -359,7 +364,7 @@ export async function run(spec,base=root,cli=findCLI(),announce=()=>{}){
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   const [action,arg,...extra]=process.argv.slice(2)
   try{
-    check(arg&&!extra.length&&['schedule','observe','handoff','probe','ready','edit-plan','edit','run','run-brief','plan','status','report','local','local-plan'].includes(action),'usage: node dispatch.mjs plan|run|run-brief|schedule|observe|handoff|probe|ready|edit-plan|edit|local-plan|local <file.json> or status <run-id> or report <ticket|cwd|run>')
+    check(arg&&!extra.length&&['schedule','observe','handoff','probe','ready','edit-plan','edit','run','run-brief','plan','status','report','local','local-plan','cleanup-status'].includes(action),'usage: node dispatch.mjs plan|run|run-brief|schedule|observe|handoff|probe|ready|edit-plan|edit|local-plan|local <file.json> or status <run-id> or report <ticket|cwd|run> or cleanup-status <absolute-cwd>')
     let result
     if(action==='schedule')result=schedule(read(arg))
     else if(action==='observe')result=observe(read(arg))
@@ -370,6 +375,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     else if(action==='report') result=report(root,arg)
     else if(action==='local'||action==='local-plan')result=local(read(arg),root,action==='local-plan')
     else if(action==='status') result=status(arg)
+    else if(action==='cleanup-status') result=cleanupStatus(root,arg)
     else if(action==='plan'){
       const {jobs,...options}=plan(read(arg))
       result={...options,cli:findCLI(),jobs:jobs.map(({prompt,context,...j})=>j)}

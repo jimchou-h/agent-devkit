@@ -91,6 +91,30 @@ test('catalog, selective distribution and export do not overwrite',t=>{
   invoke('skills.mjs',['--export',dest,name],1);
   invoke('skills.mjs',['--install','unknown-skill'],1);
 });
+
+test('an interrupted copy leaves the skill eligible for a clean retry', t => {
+  const {run,home,tmp,root}=fixture(t);
+  const hook=join(tmp,'copy-failure.cjs');
+  writeFileSync(hook,`
+    const fs = require('node:fs');
+    const original = fs.copyFileSync;
+    fs.copyFileSync = (from, to, flags) => {
+      if (from.endsWith('dispatch.mjs')) throw Error('simulated interrupted copy');
+      return original(from, to, flags);
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  const env={...process.env,HOME:home,USERPROFILE:home,CODEX_HOME:join(home,'.codex'),SKILL_EVAL_HOME:''};
+  const skill=join(home,'.agents/skills/unified-dev-workflow');
+  const interrupted=spawnSync(process.execPath,['--require',hook,join(root,'scripts/skills.mjs'),'--install','unified-dev-workflow'],
+    {cwd:tmp,env,encoding:'utf8'});
+  assert.equal(interrupted.status,1);
+  assert.match(interrupted.stderr,/simulated interrupted copy/);
+  assert.equal(existsSync(skill),false);
+  assert.deepEqual(readdirSync(join(home,'.agents')),['skills']);
+  run('','--install','unified-dev-workflow');
+  assert.deepEqual(readFileSync(join(skill,'scripts/dispatch.mjs')),readFileSync(join(root,'skills/unified-dev-workflow/scripts/dispatch.mjs')));
+});
 test('new local skills require safe names and private files cannot ship',t=>{
   const {invoke,run,root}=fixture(t);
   const args=['example-tool','agents','示例'];
@@ -127,6 +151,26 @@ test('vendor install, dependency, export and local edits', t => {
   assert.deepEqual(Object.keys(rows.find(r=>r.name==='tdd').files).sort(),['SKILL.md','agents/openai.yaml','mocking.md','tests.md'])
   assert.match(readFileSync(join(dest,'LICENSE.mattpocock'),'utf8'),/Matt Pocock/)
   invoke('new-skill.mjs',['grilling','agents','重复'],1)
+})
+
+test('standalone UW ships its review, browser and test skills without tracker setup', t => {
+  const {run,home,tmp}=fixture(t)
+  const expected=['browser-acceptance','change-review','tdd','unified-dev-workflow']
+  run('','--install','unified-dev-workflow')
+  assert.deepEqual(readdirSync(join(home,'.agents/skills')).sort(),expected)
+  const cli=join(home,'.agents/skills/unified-dev-workflow/scripts/dispatch.mjs')
+  const query=spawnSync(process.execPath,[cli,'cleanup-status',tmp],{encoding:'utf8',env:{...process.env,HOME:home,USERPROFILE:home}})
+  assert.equal(query.status,0,query.stderr)
+  assert.deepEqual(JSON.parse(query.stdout).items,[])
+  assert.ok(!existsSync(join(home,'.uw-dispatch')))
+  const dest=join(tmp,'uw-kit')
+  run('','--export',dest,'unified-dev-workflow')
+  const rows=JSON.parse(readFileSync(join(dest,'manifest.json'))).skills
+  assert.deepEqual(rows.map(r=>r.name).sort(),expected)
+  assert.ok(rows.find(r=>r.name==='unified-dev-workflow').files['scripts/scratch.mjs'])
+  const reference=join(dest,'unified-dev-workflow/references/workflow-phases.md')
+  const browserLink=readFileSync(reference,'utf8').match(/\[browser-acceptance\]\(([^)]+)\)/)
+  assert.ok(browserLink && existsSync(join(dirname(reference),browserLink[1])))
 })
 
 test('Matt Pocock snapshots ship with their dependencies and support files', t => {

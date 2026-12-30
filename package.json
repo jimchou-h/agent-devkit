@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "test:uw": "node --test skills/unified-dev-workflow/scripts/*.test.mjs",
     "setup": "node scripts/skills.mjs --setup",
     "doctor": "node scripts/skills.mjs",
     "install:skills": "node scripts/skills.mjs --install",

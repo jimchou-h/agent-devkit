@@ -1,4 +1,7 @@
-import { readFileSync, readdirSync, existsSync, mkdirSync, lstatSync, writeFileSync, statSync, copyFileSync, constants } from 'node:fs';
+import {
+  readFileSync, readdirSync, existsSync, mkdirSync, lstatSync, writeFileSync, statSync,
+  copyFileSync, constants, mkdtempSync, renameSync, rmSync, realpathSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve, join, dirname, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,6 +73,19 @@ function hash(dir, entry) {
     h.update(file).update('\0').update(content).update('\0');
   }
   return h.digest('hex');
+}
+function copySkill(from,to,entry) {
+  for (const file of readdirSync(from,{recursive:true})) {
+    const source=join(from,file);
+    const target=join(to,file);
+    const stat=lstatSync(source);
+    if (stat.isDirectory()) continue;
+    if (!stat.isFile()) throw Error('Unexpected link or special file: ' + source);
+    mkdirSync(dirname(target),{recursive:true});
+    if (file==='SKILL.md' && entry!==undefined) writeFileSync(target,entry,{flag:'wx'});
+    else copyFileSync(source,target,constants.COPYFILE_EXCL);
+  }
+  if (hash(to)!==hash(from,entry)) throw Error('复制校验失败 '+from);
 }
 if (available && !output) sources.push(['skill-eval','codex',join(evaluator,'skills/skill-eval'),'外部']);
 if (setup || action==='--doctor' || (action==='--list' && (!requested.size || args.some(n=>n.startsWith('openspec'))))) {
@@ -154,18 +170,23 @@ if (setup || action==='--install' || output) {
   // 已有副本可能含尚未同步的个人修改，只安装缺失项。
   for (const [from,to,entry] of (output ? selected : missing)) {
     mkdirSync(dirname(to),{recursive:true});
-    mkdirSync(to);
-    for (const file of readdirSync(from,{recursive:true})) {
-      const source = join(from,file);
-      const target = join(to,file);
-      const stat = lstatSync(source);
-      if (stat.isDirectory()) continue;
-      if (!stat.isFile()) throw Error('Unexpected link or special file: ' + source);
-      mkdirSync(dirname(target),{recursive:true});
-      if (file === 'SKILL.md' && entry !== undefined) writeFileSync(target,entry,{flag:'wx'});
-      else copyFileSync(source,target,constants.COPYFILE_EXCL);
+    if (output) {
+      mkdirSync(to);
+      copySkill(from,to,entry);
+    } else {
+      // 先在技能扫描目录之外复制，校验完成后发布整个目录。
+      const parent=realpathSync(dirname(to));
+      const target=join(parent,basename(to));
+      const staged=mkdtempSync(join(dirname(parent),'.agent-devkit-install-'));
+      try {
+        copySkill(from,staged,entry);
+        if (lstatSync(target,{throwIfNoEntry:false})) throw Error('安装期间出现同名副本，已保留 '+to);
+        renameSync(staged,target);
+      } catch (error) {
+        rmSync(staged,{recursive:true,force:true});
+        throw error;
+      }
     }
-    if (hash(to) !== hash(from,entry)) throw Error('安装校验失败 ' + to);
     console.log(output?'已导出':'已安装',to);
   }
 }

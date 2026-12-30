@@ -43,6 +43,11 @@
     "setup-matt-pocock-skills": "agents"
   },
   "dependencies": {
+    "unified-dev-workflow": [
+      "tdd",
+      "change-review",
+      "browser-acceptance"
+    ],
     "grill-me": [
       "grilling"
     ],

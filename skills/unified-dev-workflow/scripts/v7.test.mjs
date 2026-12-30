@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {spawnSync} from 'node:child_process'
 import {probe} from './preflight.mjs'
 import {local} from './local.mjs'
-import {readiness} from './readiness.mjs'
+import {readiness,passedCases} from './readiness.mjs'
 import {run,plan} from './dispatch.mjs'
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'uw7-'))
 after(()=>fs.rmSync(tmp,{recursive:true,force:true}))
@@ -33,6 +34,7 @@ test('reuse only scoped optional evidence, detect changes, enforce independent o
   const reviewer={role:'spec',id:'r1',candidate:'v2',status:'planned'}
   const pre={plan:next,proof:result.proof,level:'L3',stage:'before',required:[check('a.cjs').cmd],
     ac:['A'],coverage:[{id:'A',commands:next.checks.map(c=>c.cmd),candidate:'v2',evidence:'trace',status:'pass'}],
+    e2e:[{id:'A',file:'a.cjs',test:'new',cmd:check('a.cjs').cmd}],
     implementers:['dev'],reviewers:[reviewer]}
   const ok=s=>readiness(s,base).state==='consistent'
   assert.ok(ok(pre),JSON.stringify(readiness(pre,base)))
@@ -52,6 +54,84 @@ test('reuse only scoped optional evidence, detect changes, enforce independent o
   const fresh=local(initial,base)
   put('package-lock.json','{}')
   assert(!local({...next,reuse:fresh.proof},base).checks[1].reused)
+})
+
+test('E2E evidence identifies source and title, rejecting unlocated or ambiguous passes',()=>{
+  const title='[chromium] › test/reports.spec.ts:9:3 › export 51 rows'
+  const log=[
+    '  ✓  1 '+title+' (1.2s)',
+    'ok 1 - download # SKIP', 'ok 2 - empty # TODO', 'not ok 3 - retry',
+    '✔ title only (2ms)', 'ok 4 - title only',
+    'test:pass ["a.cjs","same title"]', 'test:pass ["b.cjs","same title"]',
+    'test:pass ["a.cjs","ambiguous"]', 'test:pass ["a.cjs","ambiguous"]',
+    'test:pass invalid', 'test:pass ["missing title"]'
+  ].join('\n')
+  assert.deepEqual([...passedCases(log)].map(row=>JSON.parse(row)),[
+    ['test/reports.spec.ts',title],['a.cjs','same title'],['b.cjs','same title']
+  ])
+})
+
+test('key journeys need a named passing regression in the candidate before review and delivery',()=>{
+  const project=dir('ledger'),file='export.test.cjs',cmd='node --test '+file
+  const write=(name,body)=>fs.writeFileSync(path.join(project,name),body)
+  const dispatch=(action,data,status)=>{
+    write('input.json',JSON.stringify(data))
+    const result=spawnSync(process.execPath,[path.join(import.meta.dirname,'dispatch.mjs'),action,'input.json'],
+      {cwd:project,env:{...process.env,HOME:project,USERPROFILE:project},encoding:'utf8'})
+    assert.equal(result.status,status,result.stderr+result.stdout)
+    return JSON.parse(result.stdout)
+  }
+  write('export.cjs',"console.log(Array.from({length:51},(_,i)=>i+1).join('\\n'))")
+  write(file,`
+    const {test}=require('node:test')
+    const assert=require('node:assert/strict')
+    const {execFileSync}=require('node:child_process')
+    test('export all rows',()=>{
+      const ids=execFileSync(process.execPath,['export.cjs'],{encoding:'utf8'}).trim().split(/\\s+/).map(Number)
+      assert.deepEqual(ids,Array.from({length:51},(_,i)=>i+1))
+    })
+  `)
+  const plan={cwd:project,candidate:'ledger-1',environment:'local',checks:[{cmd,kind:'test',inputs:[file,'export.cjs']}]}
+  const journey={id:'AC1',file,cmd,test:'export all rows'}
+  const reviewer={role:'spec',id:'r',candidate:plan.candidate,status:'planned'}
+  const spec={plan,proof:dispatch('local',plan,0).proof,level:'L2',stage:'before',required:[cmd],ac:['AC1'],
+    coverage:[{id:'AC1',commands:[cmd],candidate:plan.candidate,evidence:'export report',status:'pass'}],
+    e2e:[journey],implementers:['dev'],reviewers:[reviewer]}
+  const verify=changes=>readiness({...spec,...changes},path.join(project,'.uw-dispatch'))
+  const delivery={stage:'delivery',reviewers:[{...reviewer,status:'pass',evidence:'independent',
+    started:'2020-01-01',ended:'2020-01-02'}]}
+  for(const stage of [{},delivery]){
+    assert.deepEqual(dispatch('ready',{...spec,...stage},0),{state:'consistent',gaps:[]})
+    assert.equal(verify({...stage,e2e:undefined}).state,'attention')
+    for(const invalid of [{test:'export'},{test:'unrelated'},{file:'missing.cjs'},{file:'export.cjs'},{id:'AC2'},{cmd:'npm test'}]){
+      assert.equal(verify({...stage,e2e:[{...journey,...invalid}]}).state,'attention')
+    }
+  }
+  assert.equal(verify({level:'L3',e2e:[]}).state,'attention')
+  assert.equal(verify({e2e:[]}).state,'consistent')
+  assert.equal(verify({level:'L1',e2e:undefined}).state,'consistent')
+  write('unused.cjs','// outside verification scope')
+  assert.equal(verify({e2e:[{...journey,file:'unused.cjs'}]}).state,'attention')
+  write(file,"require('node:test')('export all rows preview',()=>{})")
+  assert.equal(verify(delivery).state,'attention')
+  const proof=dispatch('local',plan,0).proof
+  assert.equal(dispatch('ready',{...spec,...delivery,proof},1).state,'attention')
+
+  write(file,"require('node:test')('export all rows',()=>{})")
+  write('other.cjs',"throw Error('unexpected execution')")
+  const broadCmd='node --test'
+  const broadPlan={...plan,checks:[{cmd:broadCmd,kind:'test',inputs:[file,'other.cjs']}]}
+  const broadSpec={...spec,plan:broadPlan,proof:dispatch('local',broadPlan,0).proof,required:[broadCmd],
+    coverage:[{...spec.coverage[0],commands:[broadCmd]}],e2e:[{...journey,cmd:broadCmd}]}
+  assert.equal(dispatch('ready',broadSpec,0).state,'consistent')
+  assert.equal(dispatch('ready',{...broadSpec,e2e:[{...broadSpec.e2e[0],file:'other.cjs'}]},1).state,'attention')
+
+  write('other.cjs',"require('node:test')('export all rows',()=>{})")
+  write(file,"require('./other.cjs')")
+  const importedPlan={...plan,checks:[{cmd,kind:'test',inputs:[file,'other.cjs']}]}
+  const importedSpec={...spec,plan:importedPlan,proof:dispatch('local',importedPlan,0).proof}
+  assert.equal(dispatch('ready',importedSpec,1).state,'attention')
+  assert.equal(dispatch('ready',{...importedSpec,e2e:[{...journey,file:'other.cjs'}]},0).state,'consistent')
 })
 
 import {observe,handoff,decode} from './progress.mjs'

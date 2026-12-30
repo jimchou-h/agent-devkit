@@ -6,6 +6,10 @@ import path from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {envFor,redact,checkCommand} from './guard.mjs'
+import {scratch} from './scratch.mjs'
+
+const nodeReporters = ['--test-reporter=spec','--test-reporter-destination=stdout',
+  '--test-reporter='+new URL('./node-test-reporter.mjs',import.meta.url).href,'--test-reporter-destination=stdout']
 
 export function summarize(text,exit,kind) {
   const clean=text.replace(/\x1B\[[0-9;]*m/g,'')
@@ -13,9 +17,16 @@ export function summarize(text,exit,kind) {
   const failures=lines.filter(x=>/\b(error|failed|fail|not ok|exception|warning)\b|^✖/i.test(x)&&x.trim()).slice(0,6)
   let pass=0,fail=0,skip=0
   for(const line of lines){
+    const browser=line.match(/^\s*(\d+) (passed|failed|flaky|skipped|interrupted|did not run)(?: \([^)]+\))?\s*$/)
+    if(browser){
+      if(browser[2]==='passed')pass+=Number(browser[1])
+      else if(browser[2]==='skipped')skip+=Number(browser[1])
+      else fail+=Number(browser[1])
+      continue
+    }
     if(!/^\s*(Tests?\s*[: ]|# |ℹ )/i.test(line))continue
     const count=name=>Number(line.match(new RegExp('(\\d+) '+name+'\\b','i'))?.[1]||line.match(new RegExp('\\b'+name+' (\\d+)','i'))?.[1]||0)
-    pass+=count('pass(?:ed)?');fail+=count('fail(?:ed)?');skip+=count('skipped')
+    pass+=count('pass(?:ed)?');fail+=count('fail(?:ed)?');skip+=count('skipped')+count('todo')
   }
   const unmatched=/no test (files|suites)|no tests (found|matched)|no projects? (matched|found)|no matching projects?|0 tests? matched/i.test(clean)
   const reason=exit!==0?'nonzero exit or timeout':unmatched?'no matching scope':
@@ -63,19 +74,32 @@ export function local(spec,base,preview=false){
   fs.mkdirSync(dir,{recursive:true,mode:0o700})
   const checks=[]
   for(const job of jobs){
-    const {cmd,kind,argv,inputs,optional}=job
+    const {cmd,kind,argv:[bin,...args],inputs,optional}=job
     ensure(cwd,spec.needs)
     if(cmd.startsWith('docker ')) verifyDocker(cmd,kind)
     const key=signature(spec,job)
     const hit=reuse(base,spec.reuse,spec,job,key,summarize)
     if(hit){checks.push(hit);continue}
     const start=Date.now()
-    const file=path.join(dir,checks.length+'.log'),fd=fs.openSync(file,'wx',0o600)
-    let p
-    try{p=spawnSync(argv[0],argv.slice(1),{cwd,env:{...envFor(fs.mkdtempSync(path.join(dir,'tmp-')),true),...(cmd.startsWith('docker ')?{COMPOSE_DISABLE_ENV_FILE:'1'}:{})},timeout:1800000,windowsHide:true,stdio:['ignore',fd,fd]})}
-    finally{fs.closeSync(fd)}
+    const file=path.join(dir,checks.length+'.log'),tmp=scratch(dir,{base,cwd,task:String(checks.length),local:true})
+    // Keep the command signature independent of the diagnostic output format.
+    const reportSource=cmd.startsWith('node --test') && !args.some(arg=>arg.startsWith('--test-reporter'))
+    let p,fd,retainedTemp
+    try{
+      fd=fs.openSync(file,'wx',0o600)
+      p=spawnSync(bin,reportSource?[...nodeReporters,...args]:args,{cwd,env:{...envFor(tmp.dir,true),...(cmd.startsWith('docker ')?{COMPOSE_DISABLE_ENV_FILE:'1'}:{})},timeout:1800000,windowsHide:true,stdio:['ignore',fd,fd]})
+    }finally{
+      if(fd!==undefined)fs.closeSync(fd)
+      const released=p?.pid && (p.error || p.status===null)
+        ?tmp.retain(p.error?.code||'exit unconfirmed'):tmp.release()
+      if(!released)retainedTemp=tmp.dir
+    }
     const info=fs.statSync(file).size>16777216?{exit:p.status,reason:'oversize log: inspect locally'}:summarize(fs.readFileSync(file,'utf8'),p.status,kind)
     if(signature(spec,job)!==key)info.reason='inputs changed during check'
+    if(retainedTemp){
+      info.retainedTemp=retainedTemp
+      info.reason??='check remaining temporary directory'
+    }
     checks.push({cmd,kind,inputs,optional,signature:key,logHash:fileHash(file),ms:Date.now()-start,file,...info})
   }
   const result={cwd,candidate:spec.candidate,environment:spec.environment,checks,state:checks.some(x=>x.reason)?'attention':'received'}

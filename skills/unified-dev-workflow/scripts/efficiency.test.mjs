@@ -41,6 +41,12 @@ test('P1 fail closed on unmatched tests, failures and skips',()=>{
  assert.equal(summarize('Tests: 2 passed, 2 total',0,'test').pass,2)
  assert.ok(summarize('lint failed',1,'quality').reason)
 })
+test('browser runner summaries must not hide skips, interrupted runs or retry-only passes',()=>{
+ assert.equal(summarize('  2 passed (1.3s)',0,'test').pass,2)
+ for(const label of ['flaky','skipped','failed','interrupted','did not run']){
+  assert.ok(summarize('  1 '+label+'\n  2 passed (1.3s)',0,'test').reason,label)
+ }
+})
 test('P1 real isolated Node test, evidence stays on disk',()=>{
  fs.writeFileSync(path.join(cwd,'sample.test.mjs'),"import test from 'node:test';import assert from 'node:assert/strict';test('clean',()=>{assert.equal(process.env.UW_TEST_SECRET,undefined);assert.equal(process.env.HOME,process.env.TEMP)})")
  const spec={cwd,candidate:'a',checks:[{cmd:'node --test sample.test.mjs',kind:'test'}]}

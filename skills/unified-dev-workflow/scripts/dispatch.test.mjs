@@ -1,5 +1,6 @@
 import { test,after } from 'node:test'
 import {checkCommand} from './guard.mjs'
+import {cleanupStatus} from './scratch.mjs'
 import {report} from './cost.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -111,7 +112,12 @@ test('busy directory, timeout, invalid output and partial receipt',async()=>{
  const pending=runMock(preset({timeoutMs:500},{prompt:'sleep'}),x=>id=x)
  assert.equal(status(id,base).state,'running')
  assert.match((await runMock(spec)).tasks[0].reason,/busy/)
- assert.match((await pending).tasks[0].reason,/timeout/)
+ const timed=await pending
+ assert.match(timed.tasks[0].reason,/timeout/)
+ const kept=brief(timed).tasks[0].retainedTemp
+ assert.equal(path.dirname(kept),fs.realpathSync(path.join(base,id)))
+ assert.ok(fs.statSync(kept).isDirectory())
+ assert.ok(cleanupStatus(base,cwd).items.some(row=>row.dir===kept && row.run===id && row.reason==='timeout'))
  for(const prompt of ['closed','empty','partial'])assert.equal((await runMock(preset({},{prompt}))).state,'attention')
 })
 

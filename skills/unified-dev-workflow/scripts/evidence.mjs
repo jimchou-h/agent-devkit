@@ -66,9 +66,11 @@ export function checked(base,row,summarize){
   requireOK(rel.length===2 && /^[a-f0-9-]{36}$/.test(rel[0]) && /^\d+\.log$/.test(rel[1]) &&
     fs.lstatSync(path.dirname(log)).isDirectory(),'invalid log path')
   requireOK(fileHash(regular(log))===row.logHash,'changed log')
-  const actual=summarize(fs.readFileSync(log,'utf8'),row.exit,row.kind)
+  const text=fs.readFileSync(log,'utf8')
+  const actual=summarize(text,row.exit,row.kind)
   requireOK(row.exit===0 && !row.reason && !actual.reason &&
     ['pass','skip','fail'].every(k=>actual[k]===row[k]),'failed or contradictory evidence')
+  return text
 }
 export function reusable(spec,job){
   return job.optional===true && job.inputs?.length>0 && nonempty(spec.environment) &&
